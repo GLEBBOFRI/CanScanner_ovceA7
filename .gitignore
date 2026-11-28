@@ -1,0 +1,23 @@
+# Build artifacts
+build/
+build_cmake/
+.pio/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+compile_commands.json
+.venv/
+.agents/
+*.o
+*.out
+*.app
+*.dSYM/
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+!sim/dumps/*.log
