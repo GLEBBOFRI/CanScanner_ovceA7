@@ -1,0 +1,66 @@
+name: OctaviaTelemetry
+options:
+  bundleIdPrefix: com.octavia
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+
+targets:
+  OctaviaTelemetry:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: OctaviaTelemetry
+    settings:
+      base:
+        PRODUCT_NAME: OctaviaTelemetry
+        PRODUCT_BUNDLE_IDENTIFIER: com.octavia.OctaviaTelemetry
+        INFOPLIST_FILE: OctaviaTelemetry/Resources/Info.plist
+        DEVELOPMENT_TEAM: ""
+        CODE_SIGN_STYLE: Automatic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+
+  OctaviaTelemetryTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: OctaviaTelemetryTests
+    dependencies:
+      - target: OctaviaTelemetry
+    settings:
+      base:
+        PRODUCT_NAME: OctaviaTelemetryTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.octavia.OctaviaTelemetryTests
+        GENERATE_INFOPLIST_FILE: YES
+        BUNDLE_LOADER: $(TEST_HOST)
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/OctaviaTelemetry.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OctaviaTelemetry
+
+schemes:
+  OctaviaTelemetry:
+    build:
+      targets:
+        OctaviaTelemetry: all
+        OctaviaTelemetryTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - OctaviaTelemetryTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

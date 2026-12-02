@@ -1,0 +1,527 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1ABE0F292D2B4E5F208FB31E /* LiveCockpitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03D7E52D33F85966109FA95A /* LiveCockpitView.swift */; };
+		1EC4B9571E58687CA7D94E6F /* VAGTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C12A47A01E17E42D3638185 /* VAGTheme.swift */; };
+		4D6CB8A119D8C974C8B6AE6A /* LogConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB51FBC967F8FFBF4CF86F8E /* LogConsoleView.swift */; };
+		504F8DB6E9DE3B832CCF4DDA /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD858887C2CC418476C57B6C /* DiagnosticsView.swift */; };
+		5685DB8A89FC9B998AF720E3 /* DeflectorConfiguratorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C322F82BC4C486CA4B84F21 /* DeflectorConfiguratorView.swift */; };
+		68B7E354725E8F4A50BF99FF /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9852FD9E2FE5134344760FA7 /* MainTabView.swift */; };
+		A5AD49126BAE5B126A717C5B /* OctaviaTelemetryApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33D7D624E2BCD1BFBCDB41D5 /* OctaviaTelemetryApp.swift */; };
+		B84364E68B9FE08BEF892B45 /* TelemetryDecoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D2A15F2AC90A5E187593A5 /* TelemetryDecoderTests.swift */; };
+		CAADBBA27E3319D833098332 /* TelemetryPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB5A2074B304F8D8566AA48E /* TelemetryPacket.swift */; };
+		E20728CCF784BFB2AC62033F /* BluetoothManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A42D5B34FE4C7A705A582CA8 /* BluetoothManager.swift */; };
+		E390EA4FC522A733B2EA9925 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1B1F7408ECC815735E29DFE9 /* Assets.xcassets */; };
+		F77D9B012C353D53CCB97EFE /* TachometerGaugeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC6E352219145F1C3AA2F258 /* TachometerGaugeView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		8C040BCAE52EC99E4977D9C3 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AEB689A5C81B66432007FF9E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A244B1604082D22D547FEE3E;
+			remoteInfo = OctaviaTelemetry;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		03D7E52D33F85966109FA95A /* LiveCockpitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCockpitView.swift; sourceTree = "<group>"; };
+		053E4651CC656D7560DF46FF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		1B1F7408ECC815735E29DFE9 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		1C12A47A01E17E42D3638185 /* VAGTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VAGTheme.swift; sourceTree = "<group>"; };
+		1C322F82BC4C486CA4B84F21 /* DeflectorConfiguratorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeflectorConfiguratorView.swift; sourceTree = "<group>"; };
+		33D7D624E2BCD1BFBCDB41D5 /* OctaviaTelemetryApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OctaviaTelemetryApp.swift; sourceTree = "<group>"; };
+		9090FACEB96220C20B65CD73 /* OctaviaTelemetryTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OctaviaTelemetryTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9852FD9E2FE5134344760FA7 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
+		A42D5B34FE4C7A705A582CA8 /* BluetoothManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothManager.swift; sourceTree = "<group>"; };
+		CC6E352219145F1C3AA2F258 /* TachometerGaugeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TachometerGaugeView.swift; sourceTree = "<group>"; };
+		CD858887C2CC418476C57B6C /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticsView.swift; sourceTree = "<group>"; };
+		D57BBC980EA80C337649A626 /* OctaviaTelemetry.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OctaviaTelemetry.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		EB51FBC967F8FFBF4CF86F8E /* LogConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogConsoleView.swift; sourceTree = "<group>"; };
+		F1D2A15F2AC90A5E187593A5 /* TelemetryDecoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryDecoderTests.swift; sourceTree = "<group>"; };
+		FB5A2074B304F8D8566AA48E /* TelemetryPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TelemetryPacket.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		25C109F57A98036B3E940633 /* OctaviaTelemetryTests */ = {
+			isa = PBXGroup;
+			children = (
+				F1D2A15F2AC90A5E187593A5 /* TelemetryDecoderTests.swift */,
+			);
+			path = OctaviaTelemetryTests;
+			sourceTree = "<group>";
+		};
+		280CF63D33277D9F45105E16 /* Diagnostics */ = {
+			isa = PBXGroup;
+			children = (
+				CD858887C2CC418476C57B6C /* DiagnosticsView.swift */,
+				EB51FBC967F8FFBF4CF86F8E /* LogConsoleView.swift */,
+			);
+			path = Diagnostics;
+			sourceTree = "<group>";
+		};
+		2BAAF54760A0D055EE67857F = {
+			isa = PBXGroup;
+			children = (
+				957005A66CD88A8285891C18 /* OctaviaTelemetry */,
+				25C109F57A98036B3E940633 /* OctaviaTelemetryTests */,
+				F0874FF7B84078ACDD539C9F /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		483FC38B70559958123C2044 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				1C12A47A01E17E42D3638185 /* VAGTheme.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		526FC68DE3BF3F392BD7CA08 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				733B585418630A7BD1919855 /* Cockpit */,
+				6D02389FD7447FCA29CC8D15 /* Configurator */,
+				280CF63D33277D9F45105E16 /* Diagnostics */,
+				483FC38B70559958123C2044 /* Theme */,
+				9852FD9E2FE5134344760FA7 /* MainTabView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		56F2454C25F5EB5C5F7FEB72 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				1B1F7408ECC815735E29DFE9 /* Assets.xcassets */,
+				053E4651CC656D7560DF46FF /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		6552AFC715258F0E79AC5BE2 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				FB5A2074B304F8D8566AA48E /* TelemetryPacket.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		6D02389FD7447FCA29CC8D15 /* Configurator */ = {
+			isa = PBXGroup;
+			children = (
+				1C322F82BC4C486CA4B84F21 /* DeflectorConfiguratorView.swift */,
+			);
+			path = Configurator;
+			sourceTree = "<group>";
+		};
+		733B585418630A7BD1919855 /* Cockpit */ = {
+			isa = PBXGroup;
+			children = (
+				03D7E52D33F85966109FA95A /* LiveCockpitView.swift */,
+				CC6E352219145F1C3AA2F258 /* TachometerGaugeView.swift */,
+			);
+			path = Cockpit;
+			sourceTree = "<group>";
+		};
+		957005A66CD88A8285891C18 /* OctaviaTelemetry */ = {
+			isa = PBXGroup;
+			children = (
+				C36DDD519B97C7BA51F27467 /* App */,
+				B2E285D79E725800E7E13DC0 /* Bluetooth */,
+				6552AFC715258F0E79AC5BE2 /* Models */,
+				56F2454C25F5EB5C5F7FEB72 /* Resources */,
+				526FC68DE3BF3F392BD7CA08 /* Views */,
+			);
+			path = OctaviaTelemetry;
+			sourceTree = "<group>";
+		};
+		B2E285D79E725800E7E13DC0 /* Bluetooth */ = {
+			isa = PBXGroup;
+			children = (
+				A42D5B34FE4C7A705A582CA8 /* BluetoothManager.swift */,
+			);
+			path = Bluetooth;
+			sourceTree = "<group>";
+		};
+		C36DDD519B97C7BA51F27467 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				33D7D624E2BCD1BFBCDB41D5 /* OctaviaTelemetryApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		F0874FF7B84078ACDD539C9F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D57BBC980EA80C337649A626 /* OctaviaTelemetry.app */,
+				9090FACEB96220C20B65CD73 /* OctaviaTelemetryTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A244B1604082D22D547FEE3E /* OctaviaTelemetry */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B391CA700A3C6BE590D6FE19 /* Build configuration list for PBXNativeTarget "OctaviaTelemetry" */;
+			buildPhases = (
+				3D36A6CCD3E35A09828AC8A3 /* Sources */,
+				6B1ABA3E60705D9D7184F214 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = OctaviaTelemetry;
+			packageProductDependencies = (
+			);
+			productName = OctaviaTelemetry;
+			productReference = D57BBC980EA80C337649A626 /* OctaviaTelemetry.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F5D2CDE393471CB4C68B7A87 /* OctaviaTelemetryTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6BD6894D10E53DD7ECE39AC9 /* Build configuration list for PBXNativeTarget "OctaviaTelemetryTests" */;
+			buildPhases = (
+				0B8EEA49DE018771177ED50C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				48D2FC888B187A6CAB907C14 /* PBXTargetDependency */,
+			);
+			name = OctaviaTelemetryTests;
+			packageProductDependencies = (
+			);
+			productName = OctaviaTelemetryTests;
+			productReference = 9090FACEB96220C20B65CD73 /* OctaviaTelemetryTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AEB689A5C81B66432007FF9E /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					A244B1604082D22D547FEE3E = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 82D596122CB728861015FD48 /* Build configuration list for PBXProject "OctaviaTelemetry" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 2BAAF54760A0D055EE67857F;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = F0874FF7B84078ACDD539C9F /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A244B1604082D22D547FEE3E /* OctaviaTelemetry */,
+				F5D2CDE393471CB4C68B7A87 /* OctaviaTelemetryTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		6B1ABA3E60705D9D7184F214 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E390EA4FC522A733B2EA9925 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0B8EEA49DE018771177ED50C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B84364E68B9FE08BEF892B45 /* TelemetryDecoderTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3D36A6CCD3E35A09828AC8A3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E20728CCF784BFB2AC62033F /* BluetoothManager.swift in Sources */,
+				5685DB8A89FC9B998AF720E3 /* DeflectorConfiguratorView.swift in Sources */,
+				504F8DB6E9DE3B832CCF4DDA /* DiagnosticsView.swift in Sources */,
+				1ABE0F292D2B4E5F208FB31E /* LiveCockpitView.swift in Sources */,
+				4D6CB8A119D8C974C8B6AE6A /* LogConsoleView.swift in Sources */,
+				68B7E354725E8F4A50BF99FF /* MainTabView.swift in Sources */,
+				A5AD49126BAE5B126A717C5B /* OctaviaTelemetryApp.swift in Sources */,
+				F77D9B012C353D53CCB97EFE /* TachometerGaugeView.swift in Sources */,
+				CAADBBA27E3319D833098332 /* TelemetryPacket.swift in Sources */,
+				1EC4B9571E58687CA7D94E6F /* VAGTheme.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		48D2FC888B187A6CAB907C14 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A244B1604082D22D547FEE3E /* OctaviaTelemetry */;
+			targetProxy = 8C040BCAE52EC99E4977D9C3 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		46FC846C09B9AEE82815FC1D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OctaviaTelemetry/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.octavia.OctaviaTelemetry;
+				PRODUCT_NAME = OctaviaTelemetry;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		52F6702E25BEAEC8BB78238F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = OctaviaTelemetry/Resources/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.octavia.OctaviaTelemetry;
+				PRODUCT_NAME = OctaviaTelemetry;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		720EEC10F55B2542E0110114 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C18B3D7905D1A82DDA1DCDC7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		DD311FBE9C58DA2A792AEF0E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.octavia.OctaviaTelemetryTests;
+				PRODUCT_NAME = OctaviaTelemetryTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OctaviaTelemetry.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OctaviaTelemetry";
+			};
+			name = Debug;
+		};
+		FC2B70E45BF49871D7E86E9D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.octavia.OctaviaTelemetryTests;
+				PRODUCT_NAME = OctaviaTelemetryTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OctaviaTelemetry.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/OctaviaTelemetry";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6BD6894D10E53DD7ECE39AC9 /* Build configuration list for PBXNativeTarget "OctaviaTelemetryTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DD311FBE9C58DA2A792AEF0E /* Debug */,
+				FC2B70E45BF49871D7E86E9D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		82D596122CB728861015FD48 /* Build configuration list for PBXProject "OctaviaTelemetry" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				720EEC10F55B2542E0110114 /* Debug */,
+				C18B3D7905D1A82DDA1DCDC7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B391CA700A3C6BE590D6FE19 /* Build configuration list for PBXNativeTarget "OctaviaTelemetry" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				52F6702E25BEAEC8BB78238F /* Debug */,
+				46FC846C09B9AEE82815FC1D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = AEB689A5C81B66432007FF9E /* Project object */;
+}
