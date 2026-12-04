@@ -28,6 +28,9 @@ int main(void) {
     frame.can_dlc = 8;
     assert(vehicle_aux_on_frame(&aux, &frame, 110U, &updated) && updated == VEHICLE_AUX_ATF);
     assert(vehicle_aux_get(&aux, VEHICLE_AUX_ATF, 111U, &value) && value == 90);
+    int16_t atf;
+    bool fresh;
+    assert(vehicle_aux_last_atf(&aux, 111U, &atf, &fresh) && atf == 90 && fresh);
     assert(!vehicle_aux_get(&aux, VEHICLE_AUX_ATF, 6110U, &value));
 
     assert(vehicle_aux_next_request(&aux, 111U, &frame) && frame.can_id == 0x710);
@@ -44,11 +47,26 @@ int main(void) {
     assert(vehicle_aux_next_request(&aux, 2110U, &frame));
     frame = response(0x7E9, 3, 0x7F, 0x22, 0x31, 0, 0);
     assert(!vehicle_aux_on_frame(&aux, &frame, 2111U, &updated));
+    assert(vehicle_aux_last_atf(&aux, 2111U, &atf, &fresh) && atf == 90 && !fresh);
     assert(!vehicle_aux_next_request(&aux, 4112U, &frame));
     assert(vehicle_aux_next_request(&aux, 6111U, &frame) && frame.data[3] == 0x0C);
     frame = response(0x77A, 4, 0x62, 0x2A, 0x0C, 0xFF, 0);
     assert(!vehicle_aux_on_frame(&aux, &frame, 6112U, &updated));
     assert(!vehicle_aux_get(&aux, VEHICLE_AUX_SOC, 6112U, &value));
+
+    vehicle_aux_reset(&aux);
+    assert(vehicle_aux_last_atf(&aux, 7000U, &atf, &fresh) && atf == 90 && !fresh);
+    assert(vehicle_aux_next_request(&aux, 7000U, &frame) && frame.can_id == 0x7E1);
+    frame = response(0x7E9, 4, 0x62, 0x21, 0x04, 130, 0);
+    assert(vehicle_aux_on_frame(&aux, &frame, 7010U, &updated));
+    assert(vehicle_aux_last_atf(&aux, 7010U, &atf, &fresh) && atf == 90 && fresh);
+    assert(vehicle_aux_next_request(&aux, 9000U, &frame) && frame.can_id == 0x7E1);
+    assert(vehicle_aux_next_request(&aux, 9250U, &frame) && frame.can_id == 0x710);
+    assert(vehicle_aux_last_atf(&aux, 9250U, &atf, &fresh) && atf == 90 && !fresh);
+    assert(vehicle_aux_next_request(&aux, 11000U, &frame) && frame.can_id == 0x7E1);
+    frame = response(0x7E9, 4, 0x62, 0x21, 0x04, 125, 0);
+    assert(vehicle_aux_on_frame(&aux, &frame, 11010U, &updated));
+    assert(vehicle_aux_last_atf(&aux, 11010U, &atf, &fresh) && atf == 85 && fresh);
 
     aux = (vehicle_aux_t){0};
     assert(vehicle_aux_next_request(&aux, UINT32_MAX - 100U, &frame));

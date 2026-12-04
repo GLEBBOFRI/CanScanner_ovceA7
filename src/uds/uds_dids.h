@@ -79,7 +79,7 @@ extern "C" {
 /* ========================================================================= */
 
 /**
- * @brief Engine Oil Temperature DID 0x202F
+ * @brief Oil temperature identifier in the legacy host fixtures
  * Format: 2 bytes uint16 big-endian (or 1 byte in some firmware), formula: raw - 40 °C.
  * Log trace verification (line 18): 0x62 0x20 0x2F 0x00 0x73 -> 0x0073 (115) - 40 = 75 °C.
  * Range: -40 °C .. +215 °C. Alert threshold on EA211: > 108 °C.
@@ -130,7 +130,8 @@ extern "C" {
 #define UDS_DID_FUEL_FLOAT_RAW             0x028CU
 
 /**
- * @brief Manifold Absolute Pressure / Boost Pressure DID 0xF40C
+ * @brief MAP identifier in the legacy host fixtures
+ * The fixtures use a synthetic payload. In WWH-OBD F40C is engine speed.
  * Format: 2 bytes uint16 big-endian, absolute pressure in mbar.
  */
 #define UDS_DID_BOOST_PRESSURE             0xF40CU

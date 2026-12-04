@@ -1,144 +1,120 @@
-/**
- * @file oil_thermal_observer.c
- * @brief Thermodynamic Oil Temperature Observer Model for Škoda Octavia A7 1.6 MPI CWVA
- *
- * Target: Škoda Octavia A7 (EA211 CWVA, Bosch ME17.5.26, MQB Platform)
- * Standard: Pure C17 (-std=c17 -Wall -Wextra -Wpedantic -Werror -O2)
- */
-
 #include "oil_thermal_observer.h"
-#include <string.h>
+
+#define ECU_FRESH_MS 3500U
+#define MAX_INTEGRATION_STEP_MS 3000U
+#define MAX_HISTORY_GAP_MS 120000U
+#define STARTUP_INPUT_WAIT_MS 3000U
+#define START_HALF_SPAN_C 35.0f
+#define DISPLAY_HALF_SPAN_C 10.0f
+
+static float clamp(float value, float low, float high) {
+    return value < low ? low : (value > high ? high : value);
+}
 
 void oil_observer_get_default_config(oil_observer_config_t *cfg) {
-    if (!cfg) return;
-    cfg->tau_seconds       = 48.0f; /* 48 s first-order time constant for 3.8L engine oil */
-    cfg->warmup_ratio      = 0.68f; /* 68% of coolant temperature rise during warm-up phase */
-    cfg->hx_idle_offset_c  = -1.5f; /* 04E 117 021 K brings oil to T_coolant - 1.5°C at warm idle */
-    cfg->k_fric_rpm_sq     = 1.0f;  /* +1.0°C per (RPM/1000)^2 from hydrodynamic bearing/ring friction */
-    cfg->k_load_speed      = 6.0f;  /* +6.0°C per 100 km/h of aerodynamic/road resistance load */
-    cfg->k_aero_cooling    = 0.05f; /* Convective airflow cooling from exposed steel oil pan 04E 103 602 B */
-    cfg->uds_timeout_ms    = 3000U; /* 3000 ms timeout before falling back to model from physical DID */
+    *cfg = (oil_observer_config_t){
+        .capacity_j_per_k = 7500.0f,
+        .coolant_running_w_per_k = 32.0f,
+        .coolant_stopped_w_per_k = 5.0f,
+        .pan_still_w_per_k = 1.8f,
+        .pan_at_100_kmh_extra_w_per_k = 2.2f,
+        .friction_w_per_krpm = 200.0f,
+        .load_w_per_krpm = 620.0f,
+        .fallback_load = 0.25f,
+        .fallback_ambient_c = 20.0f,
+    };
 }
 
-void oil_observer_init(oil_observer_state_t *state, const oil_observer_config_t *cfg) {
-    if (!state) return;
-    (void)cfg;
-    memset(state, 0, sizeof(*state));
-    state->is_modeled = true;
-    state->is_initialized = false;
-    state->output_t_oil_c = 20;
-    state->t_oil_filtered = 20.0f;
+void oil_observer_feed_ecu(oil_observer_state_t *state, int16_t temp_c, uint32_t now_ms) {
+    if (temp_c < -40 || temp_c > 180) return;
+    state->ecu_valid = true;
+    state->ecu_ms = now_ms;
+    state->ecu_c = temp_c;
 }
 
-void oil_observer_reset(oil_observer_state_t *state, int16_t initial_temp_c) {
-    if (!state) return;
-    state->t_oil_filtered = (float)initial_temp_c;
-    state->output_t_oil_c = initial_temp_c;
-    state->is_initialized = true;
-    state->is_modeled = true;
-    state->last_phys_uds_ms = 0;
-    state->phys_t_oil_c = 0;
+static void initialize_model(oil_observer_state_t *state, const oil_observer_inputs_t *in) {
+    /* Cold soak can only be inferred. IAT can provide a cross-check at startup. */
+    const int16_t air = in->ambient_valid ? in->ambient_c : in->intake_c;
+    const int difference = in->coolant_c - air;
+    const bool cold_soak = (in->ambient_valid || in->intake_valid) &&
+                           in->coolant_c <= 35 && difference >= -6 && difference <= 6;
+    state->oil_c = (float)in->coolant_c;
+    state->history_half_span_c = cold_soak ? 6.0f : START_HALF_SPAN_C;
+    state->ambient_reference_valid = cold_soak;
+    state->ambient_reference_c = air;
+    state->initialized = true;
 }
 
-float oil_observer_calc_target(const oil_observer_config_t *cfg,
-                               const oil_observer_inputs_t *inputs,
-                               float current_oil_temp) {
-    if (!cfg || !inputs) return 90.0f;
-
-    float t_coolant = (float)inputs->t_coolant_c;
-    float t_air = (float)inputs->t_air_c;
-    float rpm_k = (float)inputs->rpm / 1000.0f;
-    float speed_pct = (float)inputs->speed_kmh / 100.0f;
-
-    /* Continuous warm-up progress factor based on oil temperature evolution */
-    float delta_warm_span = 85.0f - t_air;
-    if (delta_warm_span < 10.0f) {
-        delta_warm_span = 10.0f;
-    }
-    float warmup_blend = (current_oil_temp - t_air) / delta_warm_span;
-    if (warmup_blend < 0.0f) warmup_blend = 0.0f;
-    if (warmup_blend > 1.0f) warmup_blend = 1.0f;
-
-    /* Base temperature: blends warm-up lag target into heat exchanger equilibrium (04E 117 021 K) */
-    float t_base_warm = t_air + (t_coolant - t_air) * cfg->warmup_ratio;
-    float t_base_hot  = t_coolant + cfg->hx_idle_offset_c;
-    float t_base = (1.0f - warmup_blend) * t_base_warm + warmup_blend * t_base_hot;
-
-    /* Mechanical and hydrodynamic friction: quadratic in RPM */
-    float delta_fric = cfg->k_fric_rpm_sq * (rpm_k * rpm_k);
-
-    /* Engine combustion load under driving resistance: linear in vehicle speed */
-    float delta_load = cfg->k_load_speed * speed_pct;
-
-    /* Airflow convective heat loss from exposed steel oil pan 04E 103 602 B */
-    float delta_t_pan = current_oil_temp - t_air;
-    if (delta_t_pan < 0.0f) {
-        delta_t_pan = 0.0f;
-    }
-    float delta_cooling = cfg->k_aero_cooling * speed_pct * delta_t_pan;
-
-    float t_target = t_base + delta_fric + delta_load - delta_cooling;
-    return t_target;
-}
-
-void oil_observer_update(oil_observer_state_t *state,
-                         const oil_observer_config_t *cfg,
-                         const oil_observer_inputs_t *inputs,
-                         uint32_t dt_ms,
-                         uint32_t now_ms) {
-    if (!state || !cfg || !inputs) return;
-
-    if (!state->is_initialized) {
-        /* Cold soak heuristic: if coolant is close to ambient, start at ambient */
-        if (inputs->t_coolant_c <= inputs->t_air_c + 5) {
-            state->t_oil_filtered = (float)inputs->t_air_c;
-        } else {
-            state->t_oil_filtered = (float)inputs->t_air_c +
-                ((float)inputs->t_coolant_c - (float)inputs->t_air_c) * cfg->warmup_ratio;
+void oil_observer_update(oil_observer_state_t *state, const oil_observer_config_t *cfg,
+                         const oil_observer_inputs_t *in, uint32_t now_ms) {
+    state->source = OIL_SOURCE_UNAVAILABLE;
+    if (state->ecu_valid) {
+        if (now_ms - state->ecu_ms <= ECU_FRESH_MS) {
+            /* Anchor at the ECU value even if the model inputs have dropped out. */
+            state->source = OIL_SOURCE_ECU;
+            state->output_c = state->ecu_c;
+            state->oil_c = (float)state->ecu_c;
+            state->history_half_span_c = 0.0f;
+            state->last_model_ms = now_ms;
+            state->initialized = true;
+            state->startup_pending = false;
+            return;
         }
-        state->output_t_oil_c = (int16_t)(state->t_oil_filtered >= 0.0f ?
-                                          state->t_oil_filtered + 0.5f :
-                                          state->t_oil_filtered - 0.5f);
-        state->is_initialized = true;
-        state->is_modeled = true;
-        state->last_update_ms = now_ms;
+        state->ecu_valid = false;
+    }
+
+    if (!in->engine_valid || in->coolant_c < -40 || in->coolant_c > 150 || in->rpm > 8000) {
+        state->startup_pending = false;
+        if (state->initialized && now_ms - state->last_model_ms > MAX_HISTORY_GAP_MS) {
+            state->initialized = false;
+        }
         return;
     }
 
-    float dt_s = (float)dt_ms / 1000.0f;
-    if (dt_s > 0.0f) {
-        float t_target = oil_observer_calc_target(cfg, inputs, state->t_oil_filtered);
-        float alpha = dt_s / (cfg->tau_seconds + dt_s);
-        if (alpha > 1.0f) alpha = 1.0f;
-        state->t_oil_filtered += alpha * (t_target - state->t_oil_filtered);
-    }
-
-    state->last_update_ms = now_ms;
-
-    /* Check physical UDS DID 0x202F fallback */
-    bool phys_valid = (state->last_phys_uds_ms > 0) &&
-                      ((now_ms - state->last_phys_uds_ms) <= cfg->uds_timeout_ms);
-
-    if (phys_valid) {
-        state->output_t_oil_c = state->phys_t_oil_c;
-        state->is_modeled = false;
-        /* Sync filter state smoothly to physical reading */
-        state->t_oil_filtered = (float)state->phys_t_oil_c;
+    const uint32_t dt_ms = now_ms - state->last_model_ms;
+    if (!state->initialized || dt_ms > MAX_HISTORY_GAP_MS) {
+        state->initialized = false;
+        if (!state->startup_pending) {
+            state->startup_pending = true;
+            state->startup_ms = now_ms;
+        }
+        if (in->coolant_c <= 35 && !in->ambient_valid && !in->intake_valid &&
+            now_ms - state->startup_ms < STARTUP_INPUT_WAIT_MS) return;
+        state->startup_pending = false;
+        initialize_model(state, in);
+    } else if (dt_ms > MAX_INTEGRATION_STEP_MS) {
+        /* Unknown engine history. Keep the prior center and widen its startup band. */
+        state->history_half_span_c = clamp(state->history_half_span_c + (float)dt_ms * 0.0002f,
+                                            0.0f, START_HALF_SPAN_C);
     } else {
-        state->output_t_oil_c = (int16_t)(state->t_oil_filtered >= 0.0f ?
-                                          state->t_oil_filtered + 0.5f :
-                                          state->t_oil_filtered - 0.5f);
-        state->is_modeled = true;
+        const bool running = in->rpm != 0;
+        const float krpm = (float)in->rpm / 1000.0f;
+        const float load = in->load_valid ? (float)in->load_raw / 255.0f : cfg->fallback_load;
+        const float speed = in->speed_valid ? (float)in->speed_kmh : 0.0f;
+        if (in->ambient_valid) {
+            state->ambient_reference_valid = true;
+            state->ambient_reference_c = in->ambient_c;
+        }
+        const float air = state->ambient_reference_valid ? (float)state->ambient_reference_c : cfg->fallback_ambient_c;
+        const float g_coolant = running ? cfg->coolant_running_w_per_k : cfg->coolant_stopped_w_per_k;
+        const float g_pan = cfg->pan_still_w_per_k +
+                           cfg->pan_at_100_kmh_extra_w_per_k * clamp(speed / 100.0f, 0.0f, 2.0f);
+        const float heat = krpm * (cfg->friction_w_per_krpm + cfg->load_w_per_krpm * load);
+        const float s_over_c = (float)dt_ms / (1000.0f * cfg->capacity_j_per_k);
+        const float denominator = 1.0f + s_over_c * (g_coolant + g_pan);
+        state->oil_c = (state->oil_c + s_over_c *
+                       (heat + g_coolant * (float)in->coolant_c + g_pan * air)) / denominator;
+        state->history_half_span_c /= denominator;
     }
-}
+    state->last_model_ms = now_ms;
 
-void oil_observer_feed_physical_uds(oil_observer_state_t *state,
-                                    int16_t uds_oil_temp_c,
-                                    uint32_t now_ms) {
-    if (!state) return;
-    state->phys_t_oil_c = uds_oil_temp_c;
-    state->last_phys_uds_ms = now_ms;
-    state->output_t_oil_c = uds_oil_temp_c;
-    state->is_modeled = false;
-    state->t_oil_filtered = (float)uds_oil_temp_c;
+    if (state->oil_c >= -40.0f && state->oil_c <= 180.0f) {
+        if (state->history_half_span_c > DISPLAY_HALF_SPAN_C) {
+            state->source = OIL_SOURCE_ESTIMATE_STARTING;
+        } else {
+            state->source = (in->ambient_valid && in->speed_valid && (in->rpm == 0 || in->load_valid))
+                            ? OIL_SOURCE_ESTIMATE : OIL_SOURCE_ESTIMATE_LIMITED;
+        }
+        state->output_c = (int16_t)(state->oil_c + (state->oil_c >= 0.0f ? 0.5f : -0.5f));
+    }
 }

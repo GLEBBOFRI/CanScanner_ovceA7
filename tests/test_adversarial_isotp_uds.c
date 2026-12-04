@@ -1155,7 +1155,43 @@ static void test_adversarial_payload_sweep(void) {
 /* ========================================================================= */
 /* Main Execution Entry Point                                                */
 /* ========================================================================= */
+static void test_body_controller_dtc_transport(void) {
+    uint8_t tx[4], rx[32], request[4];
+    isotp_link_t link;
+    adv_bus_t bus;
+    can_frame_t frame;
+    adv_bus_init(&bus);
+    isotp_init(&link, 0x70E, 0x778, tx, sizeof(tx), rx, sizeof(rx));
+    const uint16_t request_len = uds_build_read_dtc_request(0xFF, request, sizeof(request));
+    ADV_TEST_ASSERT(isotp_send(&link, request, request_len) == ISOTP_OK, "BCM DTC read queued");
+    isotp_poll(&link, 1000, adv_bus_send_cb, &bus);
+    const uint8_t wire_request[] = {3, 0x19, 0x02, 0xFF};
+    ADV_TEST_ASSERT(adv_bus_pop(&bus, &frame) && frame.can_id == 0x70E &&
+                    memcmp(frame.data, wire_request, sizeof(wire_request)) == 0,
+                    "Read request is addressed to J519");
+
+    const uint8_t first[] = {0x10, 11, 0x59, 0x02, 0xFF, 0x92, 0x6A, 0x29};
+    can_frame_init(&frame, 0x7E8, first, sizeof(first), 2000);
+    isotp_on_can_frame(&link, &frame);
+    ADV_TEST_ASSERT(link.rx.state == ISOTP_RX_STATE_IDLE, "Engine response cannot satisfy a BCM read");
+
+    frame.can_id = 0x778;
+    isotp_on_can_frame(&link, &frame);
+    isotp_poll(&link, 2100, adv_bus_send_cb, &bus);
+    ADV_TEST_ASSERT(adv_bus_pop(&bus, &frame) && frame.can_id == 0x70E && frame.data[0] == 0x30,
+                    "Flow control goes to the BCM");
+
+    const uint8_t rest[] = {0x21, 0x09, 0xC0, 0x10, 0, 0x08, 0, 0};
+    const uint8_t expected[] = {0x59, 0x02, 0xFF, 0x92, 0x6A, 0x29, 0x09, 0xC0, 0x10, 0, 0x08};
+    can_frame_init(&frame, 0x778, rest, sizeof(rest), 3000);
+    isotp_on_can_frame(&link, &frame);
+    uint8_t payload[sizeof(expected)];
+    ADV_TEST_ASSERT(isotp_receive(&link, payload, sizeof(payload)) == sizeof(expected) &&
+                    memcmp(payload, expected, sizeof(payload)) == 0, "Both BCM fault records reassembled");
+}
+
 int main(void) {
+    test_body_controller_dtc_transport();
     printf("====================================================================\n");
     printf("ISO-TP & UDS ADVERSARIAL STRESS TEST SUITE\n");
     printf("Škoda Octavia A7 1.6 MPI CWVA (C17 / Zero-Allocation)\n");

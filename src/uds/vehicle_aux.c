@@ -21,7 +21,11 @@ static const sensor_profile_t profiles[VEHICLE_AUX_COUNT] = {
 bool vehicle_aux_next_request(vehicle_aux_t *aux, uint32_t now_ms, can_frame_t *frame) {
     if (aux->pending) {
         if (now_ms - aux->request_ms < AUX_RESPONSE_TIMEOUT_MS) return false;
-        aux->samples[aux->pending_sensor].next_request_ms = now_ms + AUX_RETRY_MS;
+        vehicle_aux_sample_t *sample = &aux->samples[aux->pending_sensor];
+        sample->missed = true;
+        if (aux->pending_sensor != VEHICLE_AUX_ATF || !sample->valid) {
+            sample->next_request_ms = now_ms + AUX_RETRY_MS;
+        }
         aux->pending = false;
     }
 
@@ -60,6 +64,7 @@ bool vehicle_aux_on_frame(vehicle_aux_t *aux, const can_frame_t *frame,
     if (len == 3 && data[0] == 0x7F && data[1] == 0x22) {
         if (data[2] != 0x78) {
             aux->pending = false;
+            sample->missed = true;
             sample->next_request_ms = now_ms + AUX_RETRY_MS;
         }
         return false;
@@ -73,6 +78,10 @@ bool vehicle_aux_on_frame(vehicle_aux_t *aux, const can_frame_t *frame,
     int32_t value = data[3];
     if (sensor == VEHICLE_AUX_ATF) {
         value -= 40;
+        if (value > 180) {
+            sample->missed = true;
+            return false;
+        }
     } else if (sensor == VEHICLE_AUX_BATTERY_MV) {
         value = value * 256 + data[4] + 4000;
     }
@@ -85,6 +94,7 @@ bool vehicle_aux_on_frame(vehicle_aux_t *aux, const can_frame_t *frame,
     sample->value = value;
     sample->updated_ms = now_ms;
     sample->valid = true;
+    sample->missed = false;
     *updated = sensor;
     return true;
 }
@@ -97,6 +107,24 @@ bool vehicle_aux_get(const vehicle_aux_t *aux, vehicle_aux_sensor_t sensor,
         return false;
     }
     *value = sample->value;
+    return true;
+}
+
+void vehicle_aux_reset(vehicle_aux_t *aux) {
+    const vehicle_aux_sample_t last_atf = aux->samples[VEHICLE_AUX_ATF];
+    *aux = (vehicle_aux_t){0};
+    aux->samples[VEHICLE_AUX_ATF] = (vehicle_aux_sample_t){
+        .value = last_atf.value, .valid = last_atf.valid, .missed = true,
+    };
+}
+
+bool vehicle_aux_last_atf(const vehicle_aux_t *aux, uint32_t now_ms, int16_t *value, bool *fresh) {
+    const vehicle_aux_sample_t *atf = &aux->samples[VEHICLE_AUX_ATF];
+    *fresh = false;
+    if (!atf->valid) return false;
+    int32_t current;
+    *value = (int16_t)atf->value;
+    *fresh = !atf->missed && vehicle_aux_get(aux, VEHICLE_AUX_ATF, now_ms, &current);
     return true;
 }
 

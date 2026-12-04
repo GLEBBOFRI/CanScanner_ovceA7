@@ -22,6 +22,7 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "host/ble_hs.h"
+#include "host/ble_sm.h"
 #include "host/util/util.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
@@ -43,8 +44,8 @@ static uint8_t       s_cmd_queue_storage[CMD_QUEUE_CAPACITY * sizeof(ble_command
 static QueueHandle_t s_cmd_queue = NULL;
 
 /* Connection state and handles */
-static volatile bool     s_connected = false;
-static volatile uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+static uint16_t s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+static portMUX_TYPE s_live_mux = portMUX_INITIALIZER_UNLOCKED;
 
 /* Characteristic value attribute handles */
 static uint16_t s_char_telem_val_handle = 0;
@@ -52,6 +53,11 @@ static uint16_t s_char_slot_val_handle = 0;
 static uint16_t s_char_cmd_val_handle = 0;
 static uint16_t s_char_log_val_handle = 0;
 static uint16_t s_char_aux_val_handle = 0;
+static uint16_t s_char_dtc_val_handle = 0;
+static ble_dtc_request_t s_dtc_request;
+static ble_dtc_report_t s_dtc_report;
+static bool s_dtc_queued;
+static uint32_t s_dtc_connection;
 
 /* Cached latest telemetry & last command response for GATT read operations */
 static ble_telemetry_packet_t s_latest_telemetry;
@@ -78,22 +84,49 @@ static const ble_uuid16_t s_uuid_chr_slot   = BLE_UUID16_INIT(BLE_UUID16_CHAR_SL
 static const ble_uuid16_t s_uuid_chr_cmd    = BLE_UUID16_INIT(BLE_UUID16_CHAR_SVC_COMMAND);
 static const ble_uuid16_t s_uuid_chr_log    = BLE_UUID16_INIT(BLE_UUID16_CHAR_LOG_STREAM);
 static const ble_uuid16_t s_uuid_chr_aux    = BLE_UUID16_INIT(BLE_UUID16_CHAR_AUX_TELEMETRY);
+static const ble_uuid16_t s_uuid_chr_dtc    = BLE_UUID16_INIT(BLE_UUID16_CHAR_DTC);
 
 static int  ble_gap_event(struct ble_gap_event *event, void *arg);
 static void ble_advertise(void);
 static void ble_on_sync(void);
 static void ble_on_reset(int reason);
 static void nimble_host_task(void *param);
+void ble_store_config_init(void);
+
+static uint16_t connection_handle(void) {
+    portENTER_CRITICAL(&s_live_mux);
+    const uint16_t handle = s_conn_handle;
+    portEXIT_CRITICAL(&s_live_mux);
+    return handle;
+}
+
+static void set_connection_handle(uint16_t handle) {
+    portENTER_CRITICAL(&s_live_mux);
+    s_conn_handle = handle;
+    ++s_dtc_connection;
+    s_dtc_queued = false;
+    s_dtc_report.length = 0;
+    portEXIT_CRITICAL(&s_live_mux);
+}
 
 /* GATT Characteristic Access Callback */
 static int gatt_svr_chr_access(uint16_t conn_handle, uint16_t attr_handle,
                                struct ble_gatt_access_ctxt *ctxt, void *arg) {
-    (void)conn_handle;
     (void)arg;
 
     if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
+        if (attr_handle == s_char_dtc_val_handle) {
+            portENTER_CRITICAL(&s_live_mux);
+            const ble_dtc_report_t report = s_dtc_report;
+            portEXIT_CRITICAL(&s_live_mux);
+            return os_mbuf_append(ctxt->om, report.bytes, report.length) == 0 ?
+                   0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+        }
         if (attr_handle == s_char_telem_val_handle) {
-            int rc = os_mbuf_append(ctxt->om, &s_latest_telemetry, sizeof(s_latest_telemetry));
+            portENTER_CRITICAL(&s_live_mux);
+            const ble_telemetry_packet_t packet = s_latest_telemetry;
+            portEXIT_CRITICAL(&s_live_mux);
+            int rc = os_mbuf_append(ctxt->om, &packet, sizeof(packet));
             return (rc == 0) ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
         }
         if (attr_handle == s_char_slot_val_handle) {
@@ -105,7 +138,10 @@ static int gatt_svr_chr_access(uint16_t conn_handle, uint16_t attr_handle,
             return (rc == 0) ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
         }
         if (attr_handle == s_char_cmd_val_handle) {
-            int rc = os_mbuf_append(ctxt->om, &s_last_cmd_resp, sizeof(s_last_cmd_resp));
+            portENTER_CRITICAL(&s_live_mux);
+            const ble_command_response_t response = s_last_cmd_resp;
+            portEXIT_CRITICAL(&s_live_mux);
+            int rc = os_mbuf_append(ctxt->om, &response, sizeof(response));
             return (rc == 0) ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
         }
         if (attr_handle == s_char_aux_val_handle) {
@@ -119,6 +155,30 @@ static int gatt_svr_chr_access(uint16_t conn_handle, uint16_t attr_handle,
     }
 
     if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
+        if (attr_handle == s_char_dtc_val_handle) {
+            uint8_t bytes[4];
+            uint16_t length;
+            if (ble_hs_mbuf_to_flat(ctxt->om, bytes, sizeof(bytes), &length) != 0 || length != sizeof(bytes)) {
+                return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
+            }
+            bool encrypted = false;
+            if (bytes[0] == BLE_CMD_ID_CLEAR_DTC) {
+                struct ble_gap_conn_desc connection;
+                encrypted = ble_gap_conn_find(conn_handle, &connection) == 0 && connection.sec_state.encrypted;
+            }
+            if (!ble_dtc_operation_allowed(bytes[0], encrypted)) {
+                return bytes[0] == BLE_CMD_ID_CLEAR_DTC ? BLE_ATT_ERR_INSUFFICIENT_ENC :
+                       BLE_ATT_ERR_WRITE_NOT_PERMITTED;
+            }
+            portENTER_CRITICAL(&s_live_mux);
+            const bool available = !s_dtc_queued;
+            if (available) {
+                s_dtc_request = (ble_dtc_request_t){bytes[0], bytes[1], bytes[2], bytes[3]};
+                s_dtc_queued = true;
+            }
+            portEXIT_CRITICAL(&s_live_mux);
+            return available ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+        }
         if (attr_handle == s_char_slot_val_handle) {
             uint8_t buf[BLE_SLOT_CONFIG_PACKET_SIZE];
             uint16_t len = 0;
@@ -142,13 +202,8 @@ static int gatt_svr_chr_access(uint16_t conn_handle, uint16_t attr_handle,
             if (rc == 0 && len >= BLE_CMD_REQUEST_SIZE) {
                 ble_command_request_t req;
                 memcpy(&req, buf, sizeof(req));
-                if (s_cmd_queue != NULL) {
-                    if (xQueueSend(s_cmd_queue, &req, 0) != pdTRUE) {
-                        printf("[BLE] Command queue full, dropped cmd 0x%02X!\n", req.command_id);
-                    } else {
-                        printf("[BLE] Received command: 0x%02X (params: 0x%02X 0x%02X 0x%02X)\n",
-                               req.command_id, req.param_high, req.param_mid, req.param_low);
-                    }
+                if (s_cmd_queue == NULL || xQueueSend(s_cmd_queue, &req, 0) != pdTRUE) {
+                    return BLE_ATT_ERR_INSUFFICIENT_RES;
                 }
                 return 0;
             }
@@ -200,6 +255,12 @@ static const struct ble_gatt_svc_def s_gatt_svcs[] = {
                 .access_cb = gatt_svr_chr_access,
                 .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
                 .val_handle = &s_char_aux_val_handle,
+            },
+            {
+                .uuid = (const ble_uuid_t *)&s_uuid_chr_dtc,
+                .access_cb = gatt_svr_chr_access,
+                .flags = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE,
+                .val_handle = &s_char_dtc_val_handle,
             },
             {
                 0, /* Sentinel */
@@ -266,19 +327,17 @@ static int ble_gap_event(struct ble_gap_event *event, void *arg) {
     switch (event->type) {
         case BLE_GAP_EVENT_CONNECT:
             if (event->connect.status == 0) {
-                s_conn_handle = event->connect.conn_handle;
-                s_connected = true;
-                printf("[BLE] Central connected (conn_handle=%u)\n", (unsigned)s_conn_handle);
+                set_connection_handle(event->connect.conn_handle);
+                printf("[BLE] Central connected (conn_handle=%u)\n", (unsigned)event->connect.conn_handle);
             } else {
-                s_connected = false;
-                s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+                set_connection_handle(BLE_HS_CONN_HANDLE_NONE);
                 ble_advertise();
             }
             break;
 
         case BLE_GAP_EVENT_DISCONNECT:
-            s_connected = false;
-            s_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+            set_connection_handle(BLE_HS_CONN_HANDLE_NONE);
+            if (s_cmd_queue != NULL) xQueueReset(s_cmd_queue);
             printf("[BLE] Central disconnected (reason=%d). Resuming advertising...\n", event->disconnect.reason);
             ble_advertise();
             break;
@@ -295,6 +354,10 @@ static int ble_gap_event(struct ble_gap_event *event, void *arg) {
         case BLE_GAP_EVENT_MTU:
             printf("[BLE] MTU update: val=%u conn=%u\n",
                    (unsigned)event->mtu.value, (unsigned)event->mtu.conn_handle);
+            break;
+
+        case BLE_GAP_EVENT_ENC_CHANGE:
+            printf("[BLE] Encryption status: %d\n", event->enc_change.status);
             break;
 
         default:
@@ -354,9 +417,12 @@ bool ble_server_init(void) {
     ble_hs_cfg.sync_cb = ble_on_sync;
     ble_hs_cfg.reset_cb = ble_on_reset;
     ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
-    ble_hs_cfg.sm_bonding = 0;
+    ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+    ble_hs_cfg.sm_bonding = 1;
     ble_hs_cfg.sm_mitm = 0;
     ble_hs_cfg.sm_sc = 1;
+    ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+    ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
 
     /* 5. Set GAP device name & init GAP/GATT standard services */
     ble_svc_gap_device_name_set(BLE_GAP_DEVICE_NAME);
@@ -377,24 +443,28 @@ bool ble_server_init(void) {
     }
 
     /* 7. Start NimBLE FreeRTOS host thread */
+    ble_store_config_init();
     nimble_port_freertos_init(nimble_host_task);
 
     memset(&s_latest_telemetry, 0, sizeof(s_latest_telemetry));
     memset(&s_last_cmd_resp, 0, sizeof(s_last_cmd_resp));
 
-    printf("[BLE] NimBLE GATT Server initialized (Service 0x%04X, Chars: 0xA701..0xA705)\n",
+    printf("[BLE] NimBLE GATT Server initialized (Service 0x%04X, Chars: 0xA701..0xA706)\n",
            BLE_UUID16_OCTAVIA_SERVICE);
     return true;
 }
 
 bool ble_server_is_connected(void) {
-    return s_connected;
+    return connection_handle() != BLE_HS_CONN_HANDLE_NONE;
 }
 
 bool ble_server_notify_telemetry(const ble_telemetry_packet_t *packet) {
     if (packet == NULL) return false;
+    portENTER_CRITICAL(&s_live_mux);
     s_latest_telemetry = *packet;
-    if (!s_connected || s_conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+    const uint16_t handle = s_conn_handle;
+    portEXIT_CRITICAL(&s_live_mux);
+    if (handle == BLE_HS_CONN_HANDLE_NONE) {
         return false;
     }
 
@@ -403,7 +473,7 @@ bool ble_server_notify_telemetry(const ble_telemetry_packet_t *packet) {
         return false;
     }
 
-    int rc = ble_gatts_notify_custom(s_conn_handle, s_char_telem_val_handle, om);
+    int rc = ble_gatts_notify_custom(handle, s_char_telem_val_handle, om);
     return (rc == 0);
 }
 
@@ -411,7 +481,7 @@ void ble_server_notify_auxiliary(const ble_aux_packet_t *packet) {
     portENTER_CRITICAL(&s_aux_mux);
     s_latest_aux = *packet;
     portEXIT_CRITICAL(&s_aux_mux);
-    if (s_connected) ble_gatts_chr_updated(s_char_aux_val_handle);
+    if (ble_server_is_connected()) ble_gatts_chr_updated(s_char_aux_val_handle);
 }
 
 bool ble_server_pop_slot_config(ble_slot_config_packet_t *out_config) {
@@ -449,10 +519,48 @@ bool ble_server_dequeue_command(ble_command_request_t *out_req) {
     return (xQueueReceive(s_cmd_queue, out_req, 0) == pdTRUE);
 }
 
+bool ble_server_pop_dtc_request(ble_dtc_request_t *request, uint32_t *connection) {
+    portENTER_CRITICAL(&s_live_mux);
+    const bool queued = s_dtc_queued;
+    if (queued) {
+        *request = s_dtc_request;
+        *connection = s_dtc_connection;
+    }
+    s_dtc_queued = false;
+    portEXIT_CRITICAL(&s_live_mux);
+    return queued;
+}
+
+bool ble_server_can_clear_dtc(uint8_t module) {
+    portENTER_CRITICAL(&s_live_mux);
+    const bool allowed = s_dtc_report.length > BLE_DTC_HEADER_SIZE &&
+                         s_dtc_report.bytes[1] == module &&
+                         s_dtc_report.bytes[2] == BLE_CMD_ID_READ_DTC &&
+                         s_dtc_report.bytes[3] == BLE_CMD_STATUS_SUCCESS;
+    portEXIT_CRITICAL(&s_live_mux);
+    return allowed;
+}
+
+bool ble_server_dtc_connection_matches(uint32_t connection) {
+    portENTER_CRITICAL(&s_live_mux);
+    const bool matched = s_conn_handle != BLE_HS_CONN_HANDLE_NONE && s_dtc_connection == connection;
+    portEXIT_CRITICAL(&s_live_mux);
+    return matched;
+}
+
+void ble_server_set_dtc_report(const ble_dtc_report_t *report, uint32_t connection) {
+    portENTER_CRITICAL(&s_live_mux);
+    if (s_conn_handle != BLE_HS_CONN_HANDLE_NONE && s_dtc_connection == connection) s_dtc_report = *report;
+    portEXIT_CRITICAL(&s_live_mux);
+}
+
 bool ble_server_notify_command_response(const ble_command_response_t *response) {
     if (response == NULL) return false;
+    portENTER_CRITICAL(&s_live_mux);
     s_last_cmd_resp = *response;
-    if (!s_connected || s_conn_handle == BLE_HS_CONN_HANDLE_NONE) {
+    const uint16_t handle = s_conn_handle;
+    portEXIT_CRITICAL(&s_live_mux);
+    if (handle == BLE_HS_CONN_HANDLE_NONE) {
         return true;
     }
 
@@ -461,12 +569,13 @@ bool ble_server_notify_command_response(const ble_command_response_t *response) 
         return false;
     }
 
-    int rc = ble_gatts_notify_custom(s_conn_handle, s_char_cmd_val_handle, om);
+    int rc = ble_gatts_notify_custom(handle, s_char_cmd_val_handle, om);
     return (rc == 0);
 }
 
 bool ble_server_notify_log(const char *log_line) {
-    if (!s_connected || s_conn_handle == BLE_HS_CONN_HANDLE_NONE || log_line == NULL) {
+    const uint16_t handle = connection_handle();
+    if (handle == BLE_HS_CONN_HANDLE_NONE || log_line == NULL) {
         return false;
     }
 
@@ -479,6 +588,6 @@ bool ble_server_notify_log(const char *log_line) {
         return false;
     }
 
-    int rc = ble_gatts_notify_custom(s_conn_handle, s_char_log_val_handle, om);
+    int rc = ble_gatts_notify_custom(handle, s_char_log_val_handle, om);
     return (rc == 0);
 }

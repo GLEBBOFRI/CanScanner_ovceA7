@@ -157,30 +157,19 @@ ssd1306_err_t ssd1306_init(ssd1306_t *dev, uint8_t i2c_addr, ssd1306_i2c_send_fn
 
     memset(dev->buffer, 0, SSD1306_BUFFER_SIZE);
 
-    /* Инициализационная последовательность для SSD1306 / SSD1315 */
-    send_command(dev, CMD_DISPLAY_OFF);
-    send_command2(dev, CMD_SET_OSC_FREQ, 0x80);        /* f_osc default */
-    send_command2(dev, CMD_SET_MUX_RATIO, 0x3F);       /* 64 lines (0x3F = 63) */
-    send_command2(dev, CMD_SET_DISPLAY_OFFSET, 0x00);  /* No offset */
-    send_command(dev, (uint8_t)(CMD_SET_START_LINE | 0x00)); /* Line 0 */
-    send_command2(dev, CMD_SET_CHARGE_PUMP, 0x14);     /* Включение встроенной помпы 7.5V (SSD1315 / SSD1306) */
-    send_command2(dev, CMD_SET_MEMORY_MODE, 0x00);     /* Horizontal addressing mode */
-    send_command(dev, CMD_SET_SEG_REMAP_INV);          /* Column 127 is mapped to SEG0 */
-    send_command(dev, CMD_SET_COM_SCAN_INV);           /* Remapped mode. Scan from COM[N-1] to COM0 */
-    send_command2(dev, CMD_SET_COM_PINS, 0x12);        /* Alternative COM configuration */
-    send_command2(dev, CMD_SET_CONTRAST, 0xCF);        /* Яркость по умолчанию */
-    send_command2(dev, CMD_SET_PRECHARGE, 0xF1);       /* Phase 1: 1 DCLK, Phase 2: 15 DCLK */
-    send_command2(dev, CMD_SET_VCOM_DESELECT, 0x40);   /* ~0.83 x Vcc */
-    send_command(dev, CMD_ENTIRE_DISPLAY_ON);          /* Resume to RAM content */
-    send_command(dev, CMD_SET_NORMAL_DISPLAY);         /* Неинвертированный */
-
-    /* Заливаем очищенный буфер в GDRAM ПЕРЕД включением матрицы (устраняет эффект снега/QR-кода) */
-    ssd1306_update(dev);
-
-    send_command(dev, CMD_DISPLAY_ON);                 /* Включить панель кристально чистой */
-
-    dev->display_on = true;
-    return SSD1306_OK;
+    static const uint8_t setup[] = {
+        0x00, CMD_DISPLAY_OFF, CMD_SET_OSC_FREQ, 0x80, CMD_SET_MUX_RATIO, 0x3F,
+        CMD_SET_DISPLAY_OFFSET, 0x00, CMD_SET_START_LINE, CMD_SET_CHARGE_PUMP, 0x14,
+        CMD_SET_MEMORY_MODE, 0x00, CMD_SET_SEG_REMAP_INV, CMD_SET_COM_SCAN_INV,
+        CMD_SET_COM_PINS, 0x12, CMD_SET_CONTRAST, 0xCF, CMD_SET_PRECHARGE, 0xF1,
+        CMD_SET_VCOM_DESELECT, 0x40, CMD_ENTIRE_DISPLAY_ON, CMD_SET_NORMAL_DISPLAY,
+    };
+    if (dev->send_fn(dev->i2c_addr, setup, sizeof(setup), dev->user_data) != 0) {
+        return SSD1306_ERR_COMM_FAIL;
+    }
+    /* Clear GDRAM before enabling the panel. */
+    if (ssd1306_update(dev) != SSD1306_OK) return SSD1306_ERR_COMM_FAIL;
+    return ssd1306_set_display_on(dev, true);
 }
 
 ssd1306_err_t ssd1306_update(ssd1306_t *dev) {
@@ -188,10 +177,14 @@ ssd1306_err_t ssd1306_update(ssd1306_t *dev) {
 
     /* Сброс колонок и страниц для горизонтального режима */
     uint8_t col_cmd[4] = {0x00, CMD_SET_COLUMN_ADDR, 0, SSD1306_WIDTH - 1};
-    dev->send_fn(dev->i2c_addr, col_cmd, 4, dev->user_data);
+    if (dev->send_fn(dev->i2c_addr, col_cmd, sizeof(col_cmd), dev->user_data) != 0) {
+        return SSD1306_ERR_COMM_FAIL;
+    }
 
     uint8_t page_cmd[4] = {0x00, CMD_SET_PAGE_ADDR, 0, (SSD1306_HEIGHT / 8) - 1};
-    dev->send_fn(dev->i2c_addr, page_cmd, 4, dev->user_data);
+    if (dev->send_fn(dev->i2c_addr, page_cmd, sizeof(page_cmd), dev->user_data) != 0) {
+        return SSD1306_ERR_COMM_FAIL;
+    }
 
     /* Передаем буфер порциями по 64 байта данных (плюс 1 контрольный байт 0x40) */
     uint8_t chunk[65];
@@ -209,8 +202,9 @@ ssd1306_err_t ssd1306_update(ssd1306_t *dev) {
 
 ssd1306_err_t ssd1306_set_display_on(ssd1306_t *dev, bool on) {
     if (!dev) return SSD1306_ERR_INVALID_PARAM;
-    dev->display_on = on;
-    return send_command(dev, on ? CMD_DISPLAY_ON : CMD_DISPLAY_OFF);
+    const ssd1306_err_t result = send_command(dev, on ? CMD_DISPLAY_ON : CMD_DISPLAY_OFF);
+    if (result == SSD1306_OK) dev->display_on = on;
+    return result;
 }
 
 ssd1306_err_t ssd1306_set_invert(ssd1306_t *dev, bool invert) {

@@ -7,7 +7,7 @@
  * Standards: Bluetooth Core Spec 5.0, C17 Standard (-std=c17)
  * Endianness: Strictly Little-Endian across all multibyte wire fields
  * Wire layout of the legacy packets is verified with compile-time checks.
- * Maximum Wire MTU: Fits standard 23-byte ATT MTU (20-byte payload) with zero fragmentation
+ * Live telemetry fits the standard 23-byte ATT MTU. A706 uses GATT reads for longer reports.
  */
 
 #ifndef BLE_PROTOCOL_H
@@ -69,6 +69,7 @@ extern "C" {
 #define BLE_UUID_CHAR_LOG_STREAM           "0000A704-0000-1000-8000-00805F9B34FB"
 #define BLE_UUID16_CHAR_LOG_STREAM         0xA704U
 #define BLE_UUID16_CHAR_AUX_TELEMETRY      0xA705U
+#define BLE_UUID16_CHAR_DTC                0xA706U
 
 /* Alternative proprietary vendor 128-bit UUID family (if custom base required) */
 #define BLE_UUID_OCTAVIA_SVC_VENDOR        "E8A70001-EA21-4B3B-8C7A-534B4F444137"
@@ -135,7 +136,7 @@ typedef struct {
     int8_t   intake_temp_c;      /**< [Byte 16] Intake Air Temp in °C (-40..+125) */
     uint8_t  valid_flags;        /**< [Byte 17] Bitmask of valid sensor channels */
     uint8_t  alert_flags;        /**< [Byte 18] Bitmask of active warning flags */
-    uint8_t  reserved;           /**< [Byte 19] Reserved for CRC-8 or future expansion */
+    uint8_t  reserved;           /**< [Byte 19] Oil source (0 unspecified, 1 estimate, 2 ECU, 3 limited, 4 starting) */
 } ble_telemetry_packet_t;
 
 #define BLE_TELEMETRY_PACKET_SIZE 20U
@@ -145,8 +146,9 @@ typedef struct {
     uint8_t bytes[4];
 } ble_aux_packet_t;
 
-#define BLE_AUX_VALID_ATF 0x01U
+#define BLE_AUX_VALID_ATF 0x01U /* ATF value present, including last known value. */
 #define BLE_AUX_VALID_SOC 0x02U
+#define BLE_AUX_ATF_OUTDATED 0x04U
 
 static inline ble_aux_packet_t ble_aux_encode(uint8_t flags, int16_t atf, uint8_t soc) {
     uint16_t temp = (uint16_t)atf;
@@ -222,8 +224,53 @@ typedef enum {
     BLE_CMD_STATUS_FAILED_NRC     = 0x02U, /**< 0x02: ECU Returned Negative Response (NRC) */
     BLE_CMD_STATUS_TIMEOUT        = 0x03U, /**< 0x03: Diagnostic P2/P2* Response Timeout */
     BLE_CMD_STATUS_ERR_TRANSPORT  = 0x04U, /**< 0x04: ISO-TP or CAN Bus Transport Error */
-    BLE_CMD_STATUS_INVALID_PARAM  = 0x05U  /**< 0x05: Malformed Command Parameters */
+    BLE_CMD_STATUS_INVALID_PARAM  = 0x05U, /**< 0x05: Malformed Command Parameters */
+    BLE_CMD_STATUS_READ_ONLY      = 0x06U,
+    BLE_CMD_STATUS_CONDITIONS     = 0x07U,
+    BLE_CMD_STATUS_BAD_RESPONSE   = 0x08U
 } ble_command_status_t;
+
+/* A706 request: operation, VAG module address, transaction token, confirmation. */
+typedef struct {
+    uint8_t operation, module, token, confirmation;
+} ble_dtc_request_t;
+
+static inline bool ble_dtc_operation_allowed(uint8_t operation, bool encrypted) {
+    return operation == BLE_CMD_ID_READ_DTC ||
+           (operation == BLE_CMD_ID_CLEAR_DTC && encrypted);
+}
+
+#define BLE_DTC_CONFIRM_CLEAR 0xA5U
+#define BLE_DTC_HEADER_SIZE 6U
+#define BLE_DTC_MAX_RECORDS 32U
+
+/* Result: token, module, operation, status, detail, record count. Each record
+ * is three DTC bytes followed by its UDS status. Detail is NRC on failure,
+ * or bit 0 (list truncated) on a successful read. */
+typedef struct {
+    uint16_t length;
+    uint8_t bytes[BLE_DTC_HEADER_SIZE + 4U * BLE_DTC_MAX_RECORDS];
+} ble_dtc_report_t;
+
+static inline ble_dtc_report_t ble_dtc_result(ble_dtc_request_t req, uint8_t status, uint8_t detail) {
+    return (ble_dtc_report_t){
+        .length = BLE_DTC_HEADER_SIZE,
+        .bytes = {req.token, req.module, req.operation, status, detail, 0},
+    };
+}
+
+static inline bool ble_dtc_set_records(ble_dtc_report_t *report, const uint8_t *data, uint16_t length) {
+    if (length < 3U || data[0] != 0x59U || data[1] != 0x02U || (length - 3U) % 4U != 0) return false;
+    uint16_t count = (length - 3U) / 4U;
+    if (count > BLE_DTC_MAX_RECORDS) {
+        count = BLE_DTC_MAX_RECORDS;
+        report->bytes[4] = 1U;
+    }
+    report->bytes[5] = (uint8_t)count;
+    report->length = (uint16_t)(BLE_DTC_HEADER_SIZE + 4U * count);
+    for (uint16_t i = 0; i < count * 4U; ++i) report->bytes[BLE_DTC_HEADER_SIZE + i] = data[3U + i];
+    return true;
+}
 
 /**
  * @brief Command Request Structure (4 Bytes)

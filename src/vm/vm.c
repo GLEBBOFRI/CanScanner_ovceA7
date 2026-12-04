@@ -860,11 +860,9 @@ static inline void vm_format_slot_value(slot_format_t format, int32_t val_q16,
 /* Execute Mapping Engine */
 void vm_engine_execute(display_mapping_engine_t *engine, const uint8_t *raw_buf, uint16_t raw_len,
                        display_slots_t *out_slots) {
-    if (!engine || !out_slots) return;
-    if (!raw_buf || raw_len == 0) {
-        memset(out_slots, 0, sizeof(*out_slots));
-        return;
-    }
+    if (!out_slots) return;
+    memset(out_slots, 0, sizeof(*out_slots));
+    if (!engine || !raw_buf || raw_len == 0) return;
 
     /* Detect UDS service framing */
     uint16_t incoming_did = 0;
@@ -900,13 +898,7 @@ void vm_engine_execute(display_mapping_engine_t *engine, const uint8_t *raw_buf,
     for (uint8_t i = 0; i < 4; i++) {
         display_slot_binding_t *s = &engine->slots[i];
 
-        if (s->bytecode_len == 0) {
-            out_slots->slot_active[i] = false;
-            out_slots->slot_values[i] = 0;
-            out_slots->slot_decimals[i] = 0;
-            out_slots->slot_alerts[i] = false;
-            continue;
-        }
+        if (s->bytecode_len == 0) continue;
 
         /* If buffer has a DID, only execute the slot that matches this DID */
         if (has_did && s->uds_did != 0 && s->uds_did != incoming_did) {
@@ -917,9 +909,6 @@ void vm_engine_execute(display_mapping_engine_t *engine, const uint8_t *raw_buf,
                 vm_format_slot_value(s->format, s->last_value_q16,
                                      &out_slots->slot_values[i],
                                      &out_slots->slot_decimals[i]);
-            } else {
-                out_slots->slot_values[i] = 0;
-                out_slots->slot_decimals[i] = 0;
             }
             continue;
         }

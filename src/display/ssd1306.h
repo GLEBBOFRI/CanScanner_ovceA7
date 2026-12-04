@@ -72,9 +72,9 @@ typedef struct {
  * @brief Структура данных для приборной панели телеметрии Škoda Octavia A7.
  */
 typedef struct {
-    int16_t oil_temp_c;      /* Температура масла (DID 0x202F), °C */
-    int16_t coolant_temp_c;  /* Честная температура ОЖ (DID 0xF405), °C */
-    uint16_t battery_mv;     /* Напряжение бортсети (DID 0x2012), милливольты (14200 = 14.2V) */
+    int16_t oil_temp_c;      /* Температура моторного масла, °C */
+    int16_t coolant_temp_c;  /* Температура ОЖ, °C */
+    uint16_t battery_mv;     /* Напряжение питания, мВ */
     uint16_t engine_rpm;     /* Обороты двигателя (0..6500) */
     uint8_t speed_kmh;       /* Скорость, км/ч */
     uint8_t fuel_liters;     /* Остаток топлива, л (0..55) */

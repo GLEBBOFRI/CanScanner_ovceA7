@@ -414,7 +414,7 @@ static int run_full_pipeline_demo(void) {
     /* --------------------------------------------------------------------- */
     /* STEP 4: CAN sample log Replay Verification                       */
     /* --------------------------------------------------------------------- */
-    printf("\n>>> [STEP 4] SAMPLE REAL DUMP REPLAY (octavia_mqb_sample.log) <<<\n");
+    printf("\n>>> [STEP 4] SAMPLE CAN LOG REPLAY (octavia_mqb_sample.log) <<<\n");
     FILE *stream = fopen(DEFAULT_SAMPLE_DUMP, "r");
     if (stream) {
         puts("Reading the Octavia A7 sample log:");

@@ -61,7 +61,8 @@ add_executable(test_uds tests/test_uds.c ${UDS_SOURCES} ${ISOTP_SOURCES} ${COMMO
 add_executable(test_display tests/test_display.c ${DISPLAY_SOURCES})
 add_executable(test_ssd1306 tests/test_ssd1306.c ${DISPLAY_SOURCES})
 add_executable(test_vm tests/test_vm.c ${VM_SOURCES})
-add_executable(test_oil_observer tests/test_oil_observer.c ${MODEL_SOURCES})
+add_executable(test_oil_observer tests/test_oil_observer.c ${MODEL_SOURCES}
+    src/uds/obd_live.c src/uds/vehicle_aux.c src/isotp/isotp_fsm.c src/bus/can_frame.c)
 add_executable(test_adversarial tests/test_adversarial_isotp_uds.c ${UDS_SOURCES} ${ISOTP_SOURCES} ${COMMON_SOURCES})
 add_executable(test_adversarial_ble_wire tests/test_adversarial_ble_wire.c src/display/ssd1306.c)
 target_include_directories(test_adversarial_ble_wire PRIVATE firmware/include)
@@ -81,7 +82,7 @@ target_include_directories(e2e_runner PRIVATE tests/e2e)
 add_executable(stress_vm tests/stress_vm.c ${VM_SOURCES})
 add_executable(stress_hardware tests/stress_hardware.c ${DISPLAY_SOURCES})
 
-foreach(assert_test test_can_sim test_display test_vm test_ssd1306 test_adversarial_ble_wire test_vehicle_aux)
+foreach(assert_test test_oil_observer test_can_sim test_display test_vm test_ssd1306 test_adversarial_ble_wire test_vehicle_aux)
     target_compile_options(${assert_test} PRIVATE -UNDEBUG)
 endforeach()
 

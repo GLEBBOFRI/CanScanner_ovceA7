@@ -615,9 +615,37 @@ static void test_unaligned_pointer_fault_invariance(void) {
 /* ------------------------------------------------------------------------- */
 /* MAIN RUNNER                                                               */
 /* ------------------------------------------------------------------------- */
+static void test_dtc_report(void) {
+    STRESS_ASSERT(ble_dtc_operation_allowed(BLE_CMD_ID_READ_DTC, false), "DTC reading needs no pairing");
+    STRESS_ASSERT(!ble_dtc_operation_allowed(BLE_CMD_ID_CLEAR_DTC, false), "Clear requires encryption");
+    STRESS_ASSERT(ble_dtc_operation_allowed(BLE_CMD_ID_CLEAR_DTC, true), "Encrypted clear may be queued");
+    STRESS_ASSERT(!ble_dtc_operation_allowed(BLE_CMD_ID_REBOOT_ESP32, true), "Other commands cannot enter A706");
+    const ble_dtc_request_t request = {.operation = BLE_CMD_ID_READ_DTC, .module = 0x09, .token = 7};
+    ble_dtc_report_t report = ble_dtc_result(request, BLE_CMD_STATUS_SUCCESS, 0);
+    const uint8_t empty[] = {0x59, 0x02, 0xFF};
+    STRESS_ASSERT(ble_dtc_set_records(&report, empty, sizeof(empty)) && report.bytes[5] == 0 &&
+                  report.length == BLE_DTC_HEADER_SIZE, "Only a valid empty reply represents no DTCs");
+    const uint8_t wrong[] = {0x59, 0x0A, 0xFF};
+    STRESS_ASSERT(!ble_dtc_set_records(&report, wrong, sizeof(wrong)), "Wrong UDS subfunction is rejected");
+    const uint8_t reply[] = {0x59, 0x02, 0xFF, 0x92, 0x6A, 0x29, 0x09, 0xC0, 0x10, 0, 8};
+    const uint8_t expected[] = {7, 0x09, 2, 0, 0, 2, 0x92, 0x6A, 0x29, 0x09, 0xC0, 0x10, 0, 8};
+    STRESS_ASSERT(!ble_dtc_set_records(&report, reply, sizeof(reply) - 1), "Partial record is not accepted");
+    STRESS_ASSERT(ble_dtc_set_records(&report, reply, sizeof(reply)) && report.length == sizeof(expected) &&
+                  memcmp(report.bytes, expected, sizeof(expected)) == 0, "DTC and raw status match Swift fixture");
+    uint8_t long_reply[3 + 4 * (BLE_DTC_MAX_RECORDS + 1)] = {0x59, 0x02, 0xFF};
+    STRESS_ASSERT(ble_dtc_set_records(&report, long_reply, sizeof(long_reply)) &&
+                  report.bytes[4] == 1 && report.bytes[5] == BLE_DTC_MAX_RECORDS,
+                  "A capped list advertises the truncation");
+}
+
 int main(void) {
+    test_dtc_report();
     const ble_aux_packet_t auxiliary = ble_aux_encode(BLE_AUX_VALID_ATF | BLE_AUX_VALID_SOC, -5, 82);
     const uint8_t expected_auxiliary[] = {0x03, 0xFB, 0xFF, 82};
+    const ble_aux_packet_t old_atf = ble_aux_encode(BLE_AUX_VALID_ATF | BLE_AUX_ATF_OUTDATED, 81, 0);
+    const uint8_t expected_old_atf[] = {0x05, 81, 0, 0};
+    STRESS_ASSERT(memcmp(old_atf.bytes, expected_old_atf, sizeof(expected_old_atf)) == 0,
+                  "A705 retains the most recent ATF and marks it outdated");
     STRESS_ASSERT(memcmp(auxiliary.bytes, expected_auxiliary, sizeof(expected_auxiliary)) == 0,
                   "A705 signed temperature and SOC match the iOS test vector");
     STRESS_ASSERT(BLE_SLOT_PARAM_ATF_TEMP == 0x07 && BLE_SLOT_PARAM_BATTERY_SOC == 0x08,

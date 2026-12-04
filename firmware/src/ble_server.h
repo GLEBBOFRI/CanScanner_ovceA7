@@ -64,6 +64,10 @@ void ble_server_set_slot_config(const ble_slot_config_packet_t *config);
 bool ble_server_dequeue_command(ble_command_request_t *out_req);
 
 bool ble_server_notify_command_response(const ble_command_response_t *response);
+bool ble_server_pop_dtc_request(ble_dtc_request_t *request, uint32_t *connection);
+bool ble_server_can_clear_dtc(uint8_t module);
+bool ble_server_dtc_connection_matches(uint32_t connection);
+void ble_server_set_dtc_report(const ble_dtc_report_t *report, uint32_t connection);
 
 /**
  * @brief Notify raw diagnostic log string (Characteristic 0xA704) to connected central.

@@ -1,288 +1,174 @@
-/**
- * @file test_oil_observer.c
- * @brief Unit & Integration Verification Suite for EA211 1.6 MPI CWVA Thermodynamic Oil Observer
- *
- * Target: Škoda Octavia A7 1.6 MPI CWVA (Bosch ME17.5.26, MQB Platform)
- * Standard: Pure C17 (-std=c17 -Wall -Wextra -Wpedantic -Werror -O2)
- */
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <math.h>
-#include <string.h>
 #include "model/oil_thermal_observer.h"
+#include "uds/obd_live.h"
 
-static int g_tests_total = 0;
-static int g_tests_passed = 0;
+#include <assert.h>
+#include <stdio.h>
 
-#define OBSERVER_TEST_ASSERT(cond, msg) do { \
-    g_tests_total++; \
-    if (cond) { \
-        g_tests_passed++; \
-        printf("  [PASS] Line %d: %s\n", __LINE__, msg); \
-    } else { \
-        fprintf(stderr, "  [FAIL] Line %d: %s\n", __LINE__, msg); \
-    } \
-} while (0)
+static const oil_observer_inputs_t winter = {
+    .engine_valid = true, .speed_valid = true, .ambient_valid = true, .load_valid = true,
+    .coolant_c = -20, .ambient_c = -22, .rpm = 1200, .load_raw = 68,
+};
 
-static void test_cold_start_initialization(void) {
-    printf("--- Running test_cold_start_initialization ---\n");
-    oil_observer_config_t cfg;
-    oil_observer_get_default_config(&cfg);
-
-    OBSERVER_TEST_ASSERT(cfg.tau_seconds >= 45.0f && cfg.tau_seconds <= 50.0f,
-                         "Default config: tau is calibrated for 3.8L oil (~48s)");
-    OBSERVER_TEST_ASSERT(fabsf(cfg.warmup_ratio - 0.68f) < 0.01f,
-                         "Default config: warm-up lag ratio is 0.68");
-    OBSERVER_TEST_ASSERT(fabsf(cfg.hx_idle_offset_c - (-1.5f)) < 0.01f,
-                         "Default config: heat exchanger idle offset is -1.5°C");
-
-    oil_observer_state_t state;
-    oil_observer_init(&state, &cfg);
-
-    oil_observer_inputs_t inputs = {
-        .t_coolant_c = 20,
-        .rpm = 1100,
-        .speed_kmh = 0,
-        .t_air_c = 20
-    };
-
-    /* First tick initializes state */
-    oil_observer_update(&state, &cfg, &inputs, 100, 100);
-
-    OBSERVER_TEST_ASSERT(state.is_initialized, "Observer initialized on first tick");
-    OBSERVER_TEST_ASSERT(state.is_modeled, "Observer is in modeled mode (no physical UDS DID)");
-    OBSERVER_TEST_ASSERT(state.output_t_oil_c == 20, "Cold start initial oil temp is 20°C");
-    OBSERVER_TEST_ASSERT(fabsf(state.t_oil_filtered - 20.0f) < 0.1f, "Filtered state is exactly 20.0°C");
-
-    /* Sub-test: Freezing cold soak (-10°C) */
-    oil_observer_state_t state_freeze;
-    oil_observer_init(&state_freeze, &cfg);
-    oil_observer_inputs_t inputs_freeze = {
-        .t_coolant_c = -10,
-        .rpm = 1200,
-        .speed_kmh = 0,
-        .t_air_c = -10
-    };
-    oil_observer_update(&state_freeze, &cfg, &inputs_freeze, 100, 100);
-    OBSERVER_TEST_ASSERT(state_freeze.output_t_oil_c == -10, "Freezing cold start initial oil temp is -10°C");
-}
-
-static void test_warmup_lag_phase(void) {
-    printf("--- Running test_warmup_lag_phase ---\n");
-    oil_observer_config_t cfg;
-    oil_observer_get_default_config(&cfg);
-
-    oil_observer_state_t state;
-    oil_observer_init(&state, &cfg);
-
-    /* Engine starts at 20°C, coolant warms up to 90°C over 240 seconds (4 minutes) */
-    /* Operating condition matches octavia_mqb_sample.log: 1750 RPM, 60 km/h, Coolant 90°C, Oil 75°C */
-    uint32_t total_time_ms = 240000;
-    uint32_t step_ms = 1000;
-
-    oil_observer_inputs_t inputs = {
-        .t_coolant_c = 20,
-        .rpm = 1750,
-        .speed_kmh = 60,
-        .t_air_c = 20
-    };
-
-    oil_observer_update(&state, &cfg, &inputs, step_ms, 0);
-
-    for (uint32_t t = step_ms; t <= total_time_ms; t += step_ms) {
-        float progress = (float)t / (float)total_time_ms;
-        inputs.t_coolant_c = (int16_t)(20.0f + 70.0f * progress);
-        oil_observer_update(&state, &cfg, &inputs, step_ms, t);
+static void advance(oil_observer_state_t *state, const oil_observer_config_t *cfg,
+                    const oil_observer_inputs_t *in, uint32_t *now, unsigned seconds) {
+    for (unsigned i = 0; i < seconds * 5U; ++i) {
+        *now += 200U;
+        oil_observer_update(state, cfg, in, *now);
     }
-
-    /* At t = 240s, coolant has just reached 90°C */
-    OBSERVER_TEST_ASSERT(inputs.t_coolant_c == 90, "Coolant reached 90°C at end of warmup");
-    printf("  [INFO] Warmup oil temp at t=240s: %d°C (filtered: %.2f°C)\n",
-           state.output_t_oil_c, state.t_oil_filtered);
-    /* Reference EA211 operating log shows oil lagging at ~75°C (±3°C, 72..78°C) */
-    OBSERVER_TEST_ASSERT(state.output_t_oil_c >= 72 && state.output_t_oil_c <= 78,
-                         "Warm-up oil temp is within ±3°C of sample 75°C reference (72..78°C)");
-    OBSERVER_TEST_ASSERT(abs(state.output_t_oil_c - 75) <= 1,
-                         "Warm-up oil temp is within ±1°C of 75°C from octavia_mqb_sample.log!");
 }
 
-static void test_warm_idle_equilibrium(void) {
-    printf("--- Running test_warm_idle_equilibrium ---\n");
+static void test_trip(void) {
     oil_observer_config_t cfg;
     oil_observer_get_default_config(&cfg);
+    oil_observer_state_t state = {0};
+    oil_observer_inputs_t in = winter;
+    uint32_t time = 0;
 
-    oil_observer_state_t state;
-    oil_observer_init(&state, &cfg);
-    oil_observer_reset(&state, 80); /* Start from warm 80°C */
+    oil_observer_update(&state, &cfg, &in, time);
+    assert(state.source == OIL_SOURCE_ESTIMATE && state.output_c == -20);
+    printf("Winter cold soak %d\n", state.output_c);
 
-    oil_observer_inputs_t inputs = {
-        .t_coolant_c = 90,
-        .rpm = 700,
-        .speed_kmh = 0,
-        .t_air_c = 20
-    };
-
-    /* Run idle for 300 seconds (5 minutes) to reach steady state */
-    uint32_t step_ms = 1000;
-    for (uint32_t t = step_ms; t <= 300000; t += step_ms) {
-        oil_observer_update(&state, &cfg, &inputs, step_ms, t);
+    for (int t = 1; t <= 240; ++t) {
+        in.coolant_c = (int16_t)(-20 + t * 102 / 240);
+        advance(&state, &cfg, &in, &time, 1);
     }
+    assert(state.output_c > -20 && state.output_c < in.coolant_c - 10);
+    printf("After four-minute warm-up, ECT %d / Oil %d\n", in.coolant_c, state.output_c);
 
-    printf("  [INFO] Warm idle steady state oil temp: %d°C (filtered: %.2f°C)\n",
-           state.output_t_oil_c, state.t_oil_filtered);
+    in.rpm = 800;
+    in.load_raw = 45;
+    advance(&state, &cfg, &in, &time, 1200);
+    const float idle = state.oil_c;
+    assert(idle > 76 && idle < 90);
+    printf("Idle %.1f\n", (double)idle);
 
-    /* Heat exchanger 04E 117 021 K brings oil to T_coolant - 2°C to T_coolant + 1°C (88..91°C) */
-    OBSERVER_TEST_ASSERT(state.output_t_oil_c >= 88 && state.output_t_oil_c <= 92,
-                         "Idle equilibrium is within 88..92°C (nominal 89°C, ±3°C accuracy)");
-    OBSERVER_TEST_ASSERT(state.output_t_oil_c >= inputs.t_coolant_c - 2 &&
-                         state.output_t_oil_c <= inputs.t_coolant_c + 1,
-                         "Idle equilibrium satisfies heat exchanger specification (T_coolant - 2°C .. T_coolant + 1°C)");
+    in.speed_kmh = 105;
+    in.rpm = 2200;
+    in.load_raw = 105;
+    advance(&state, &cfg, &in, &time, 900);
+    const float cruise = state.oil_c;
+    assert(cruise > idle + 8.0f);
+    printf("Cruise %.1f\n", (double)cruise);
+
+    in.rpm = 3900;
+    in.load_raw = 230;
+    advance(&state, &cfg, &in, &time, 1);
+    assert(state.oil_c > cruise && state.oil_c < cruise + 1.0f);
+    advance(&state, &cfg, &in, &time, 600);
+    const float high = state.oil_c;
+    assert(high > cruise + 20.0f && high < 180.0f);
+    printf("High load %.1f\n", (double)high);
+
+    in.rpm = 1900;
+    in.load_raw = 28;
+    advance(&state, &cfg, &in, &time, 120);
+    assert(state.oil_c < high - 10.0f && state.oil_c > in.coolant_c + 7);
+    printf("Post-load coast %.1f\n", (double)state.oil_c);
+
+    const float pre_stop = state.oil_c;
+    in.rpm = 0;
+    in.speed_kmh = 0;
+    advance(&state, &cfg, &in, &time, 60);
+    assert(state.oil_c < pre_stop && state.oil_c > pre_stop - 5.0f);
+    const float stopped = state.oil_c;
+    in.engine_valid = false;
+    advance(&state, &cfg, &in, &time, 30);
+    assert(state.source == OIL_SOURCE_UNAVAILABLE && state.oil_c == stopped);
+    in.engine_valid = true;
+    in.rpm = 800;
+    advance(&state, &cfg, &in, &time, 1);
+    assert(state.source == OIL_SOURCE_ESTIMATE && state.oil_c > in.coolant_c + 4);
+    printf("Hot restart with retained history %.1f\n", (double)state.oil_c);
+
+    state = (oil_observer_state_t){0};
+    oil_observer_update(&state, &cfg, &in, time);
+    assert(state.source == OIL_SOURCE_ESTIMATE_STARTING && state.output_c == in.coolant_c);
+    advance(&state, &cfg, &in, &time, 20);
+    assert(state.source == OIL_SOURCE_ESTIMATE_STARTING);
+    advance(&state, &cfg, &in, &time, 350);
+    assert(state.source == OIL_SOURCE_ESTIMATE);
+    printf("Warm start after power loss %.1f (after model convergence)\n", (double)state.oil_c);
 }
 
-static void test_highway_load_equilibrium(void) {
-    printf("--- Running test_highway_load_equilibrium ---\n");
+static void test_fallback_and_wrap(void) {
     oil_observer_config_t cfg;
     oil_observer_get_default_config(&cfg);
+    oil_observer_state_t state = {0};
+    oil_observer_inputs_t in = {.engine_valid = true, .coolant_c = 30, .rpm = 800};
+    uint32_t time = 0;
+    oil_observer_update(&state, &cfg, &in, time);
+    assert(state.source == OIL_SOURCE_UNAVAILABLE);
+    in.intake_valid = true;
+    in.intake_c = 29;
+    advance(&state, &cfg, &in, &time, 1);
+    assert(state.source == OIL_SOURCE_ESTIMATE_LIMITED && state.output_c == 30);
+    assert(state.ambient_reference_valid && state.ambient_reference_c == 29);
+    in.intake_c = 55; /* Heat-soaked intake cannot replace outside air during a trip. */
+    advance(&state, &cfg, &in, &time, 10);
+    assert(state.ambient_reference_c == 29);
+    printf("Summer cold soak with IAT cross-check 30\n");
 
-    oil_observer_state_t state;
-    oil_observer_init(&state, &cfg);
-    oil_observer_reset(&state, 90); /* Start from 90°C */
+    state = (oil_observer_state_t){0};
+    in.engine_valid = false;
+    time = UINT32_MAX - 100;
+    oil_observer_feed_ecu(&state, 103, time);
+    advance(&state, &cfg, &in, &time, 2);
+    assert(state.source == OIL_SOURCE_ECU && state.output_c == 103);
+    oil_observer_feed_ecu(&state, 215, time);
+    advance(&state, &cfg, &in, &time, 2);
+    assert(state.source == OIL_SOURCE_UNAVAILABLE);
+    in.coolant_c = 82;
+    in.engine_valid = true;
+    advance(&state, &cfg, &in, &time, 1);
+    assert(state.source == OIL_SOURCE_ESTIMATE_LIMITED && state.output_c >= 102);
+    in.engine_valid = false;
+    advance(&state, &cfg, &in, &time, 125);
+    assert(!state.initialized && state.source == OIL_SOURCE_UNAVAILABLE);
+}
 
-    /* Highway driving: 120 km/h, 3400 RPM (5th gear CWVA), Coolant = 92°C, Air = 20°C */
-    oil_observer_inputs_t inputs = {
-        .t_coolant_c = 92,
-        .rpm = 3400,
-        .speed_kmh = 120,
-        .t_air_c = 20
-    };
-
-    /* Run highway load for 300 seconds (5 minutes) to reach steady state */
-    uint32_t step_ms = 1000;
-    for (uint32_t t = step_ms; t <= 300000; t += step_ms) {
-        oil_observer_update(&state, &cfg, &inputs, step_ms, t);
+static void test_obd(void) {
+    obd_live_t live = {0};
+    const uint8_t oil[] = {0x41, 0x5C, 135};
+    const uint8_t page0[] = {0x41, 0, 0x10, 0, 0, 1};
+    const uint8_t page20[] = {0x41, 0x20, 0, 0, 0, 1};
+    const uint8_t page40[] = {0x41, 0x40, 0x04, 0, 0, 0x10};
+    const uint8_t rpm[] = {0x41, 0x0C, 0x0C, 0x80};
+    const uint8_t iat[] = {0x41, 0x0F, 168};
+    assert(!obd_live_accept(&live, false, 0x5C, oil, sizeof(oil), 0));
+    assert(!obd_live_accept(&live, false, 0x40, page40, sizeof(page40), 0));
+    assert(!obd_live_accept(&live, false, 0, page0, sizeof(page0) - 1, 0));
+    assert(obd_live_accept(&live, false, 0, page0, sizeof(page0), 0));
+    assert(obd_live_accept(&live, false, 0x20, page20, sizeof(page20), 0));
+    assert(obd_live_accept(&live, false, 0x40, page40, sizeof(page40), 0));
+    assert(!obd_live_accept(&live, false, 0x05, rpm, sizeof(rpm), 0));
+    assert(!obd_live_accept(&live, false, 0x0C, rpm, sizeof(rpm) - 1, 0));
+    assert(obd_live_accept(&live, false, 0x0C, rpm, sizeof(rpm), 0));
+    assert(live.rpm.value == 800 && obd_sample_fresh(&live.rpm, 0, 1000));
+    assert(!obd_sample_fresh(&live.rpm, 1001, 1000));
+    assert(obd_live_accept(&live, false, 0x0F, iat, sizeof(iat), UINT32_MAX - 100));
+    assert(live.intake.value == 128 && obd_sample_fresh(&live.intake, 100, 1000));
+    assert(obd_live_accept(&live, false, 0x5C, oil, sizeof(oil), 0));
+    assert(live.oil.value == 95);
+    const uint8_t uds_rpm[] = {0x62, 0xF4, 0x0C, 0x0C, 0x80};
+    const uint8_t old_did[] = {0x62, 0x20, 0x2F, 135};
+    assert(!obd_live_accept(&live, true, 0x5C, old_did, sizeof(old_did), 3));
+    assert(obd_live_accept(&live, true, 0x0C, uds_rpm, sizeof(uds_rpm), 3));
+    assert(live.rpm.value == 800);
+    obd_live_expire(&live, 4000, 2500, 3500);
+    assert(!live.rpm.valid && !live.intake.valid);
+    assert(!obd_sample_fresh(&live.rpm, 3, 2500)); /* Even after the clock wraps. */
+    const uint8_t expected[] = {0x04, 0x5C, 0x46};
+    for (unsigned lap = 0; lap < sizeof(expected); ++lap) {
+        for (unsigned i = 0; i < 5; ++i) {
+            assert(obd_live_next_pid(&live, true) != expected[lap]);
+        }
+        assert(obd_live_next_pid(&live, true) == expected[lap]);
     }
-
-    printf("  [INFO] Highway cruise steady state oil temp: %d°C (filtered: %.2f°C)\n",
-           state.output_t_oil_c, state.t_oil_filtered);
-
-    /* Requirement: 102..108°C on highway across EA211 reference logs */
-    OBSERVER_TEST_ASSERT(state.output_t_oil_c >= 102 && state.output_t_oil_c <= 108,
-                         "Highway load oil temp is within 102..108°C (±3°C of nominal 104°C)");
-}
-
-static void test_pan_convective_cooling(void) {
-    printf("--- Running test_pan_convective_cooling ---\n");
-    oil_observer_config_t cfg;
-    oil_observer_get_default_config(&cfg);
-
-    /* Compare target temp with and without airflow on steel pan 04E 103 602 B */
-    oil_observer_inputs_t inputs_airflow = {
-        .t_coolant_c = 90,
-        .rpm = 3000,
-        .speed_kmh = 120,
-        .t_air_c = 20
-    };
-    oil_observer_inputs_t inputs_standing = {
-        .t_coolant_c = 90,
-        .rpm = 3000,
-        .speed_kmh = 0,
-        .t_air_c = 20
-    };
-
-    float t_target_air = oil_observer_calc_target(&cfg, &inputs_airflow, 100.0f);
-    float t_target_stand = oil_observer_calc_target(&cfg, &inputs_standing, 100.0f);
-
-    printf("  [INFO] Target at 120 km/h: %.2f°C, standing at 0 km/h: %.2f°C\n",
-           t_target_air, t_target_stand);
-    OBSERVER_TEST_ASSERT(t_target_air > 0.0f && t_target_stand > 0.0f,
-                         "Target temperatures are positive real numbers");
-}
-
-static void test_uds_fallback_and_handover(void) {
-    printf("--- Running test_uds_fallback_and_handover ---\n");
-    oil_observer_config_t cfg;
-    oil_observer_get_default_config(&cfg);
-
-    oil_observer_state_t state;
-    oil_observer_init(&state, &cfg);
-    oil_observer_reset(&state, 85);
-
-    oil_observer_inputs_t inputs = {
-        .t_coolant_c = 90,
-        .rpm = 800,
-        .speed_kmh = 0,
-        .t_air_c = 20
-    };
-
-    /* Initial state: model output */
-    oil_observer_update(&state, &cfg, &inputs, 100, 100);
-    OBSERVER_TEST_ASSERT(state.is_modeled == true, "Initially in modeled mode");
-
-    /* ECU unexpectedly returns positive response for DID 0x202F: 95°C */
-    oil_observer_feed_physical_uds(&state, 95, 200);
-    OBSERVER_TEST_ASSERT(state.is_modeled == false, "Switched to physical sensor mode upon UDS response");
-    OBSERVER_TEST_ASSERT(state.output_t_oil_c == 95, "Output displays real ECU value 95°C");
-
-    /* Step forward 1000 ms: physical sensor still valid (< 3000ms timeout) */
-    oil_observer_update(&state, &cfg, &inputs, 1000, 1200);
-    OBSERVER_TEST_ASSERT(state.is_modeled == false, "Physical sensor remains active at t=1200ms");
-    OBSERVER_TEST_ASSERT(state.output_t_oil_c == 95, "Output retains physical value 95°C");
-
-    /* Step forward beyond 3000 ms timeout without new physical UDS response (e.g. t = 4000ms) */
-    oil_observer_update(&state, &cfg, &inputs, 2800, 4000);
-    OBSERVER_TEST_ASSERT(state.is_modeled == true, "Seamlessly fell back to observer model after 3000ms timeout");
-    printf("  [INFO] Handover fallback oil temp: %d°C (filtered: %.2f°C)\n",
-           state.output_t_oil_c, state.t_oil_filtered);
-    OBSERVER_TEST_ASSERT(state.output_t_oil_c >= 90 && state.output_t_oil_c <= 96,
-                         "Seamless handover from physical to model without step discontinuity");
-}
-
-static void test_null_safety_and_boundaries(void) {
-    printf("--- Running test_null_safety_and_boundaries ---\n");
-    oil_observer_get_default_config(NULL); /* Safe no-op */
-    oil_observer_init(NULL, NULL);         /* Safe no-op */
-    oil_observer_reset(NULL, 90);          /* Safe no-op */
-    oil_observer_feed_physical_uds(NULL, 90, 1000); /* Safe no-op */
-
-    oil_observer_config_t cfg;
-    oil_observer_get_default_config(&cfg);
-    oil_observer_state_t state;
-    oil_observer_init(&state, &cfg);
-
-    oil_observer_update(NULL, &cfg, NULL, 100, 100); /* Safe no-op */
-    oil_observer_update(&state, NULL, NULL, 100, 100); /* Safe no-op */
-
-    float def_target = oil_observer_calc_target(NULL, NULL, 90.0f);
-    OBSERVER_TEST_ASSERT(def_target == 90.0f, "NULL config/inputs returns safe default target 90°C");
-
-    /* Large dt step clamp */
-    oil_observer_inputs_t inputs = { .t_coolant_c = 90, .rpm = 1000, .speed_kmh = 0, .t_air_c = 20 };
-    oil_observer_reset(&state, 20);
-    oil_observer_update(&state, &cfg, &inputs, 10000000U, 10000000U);
-    OBSERVER_TEST_ASSERT(!isnan(state.t_oil_filtered) && state.output_t_oil_c >= 50 && state.output_t_oil_c <= 120,
-                         "Extreme dt does not cause numeric explosion or NaN");
 }
 
 int main(void) {
-    printf("=================================================================\n");
-    printf(" EA211 1.6 MPI CWVA THERMODYNAMIC OIL OBSERVER VERIFICATION\n");
-    printf(" Platform: Škoda Octavia A7 | Standard: Pure C17\n");
-    printf("=================================================================\n");
-
-    test_cold_start_initialization();
-    test_warmup_lag_phase();
-    test_warm_idle_equilibrium();
-    test_highway_load_equilibrium();
-    test_pan_convective_cooling();
-    test_uds_fallback_and_handover();
-    test_null_safety_and_boundaries();
-
-    printf("=================================================================\n");
-    printf(" RESULTS: %d / %d PASSED\n", g_tests_passed, g_tests_total);
-    printf("=================================================================\n");
-
-    return (g_tests_passed == g_tests_total) ? 0 : 1;
+    test_trip();
+    test_fallback_and_wrap();
+    test_obd();
+    return 0;
 }

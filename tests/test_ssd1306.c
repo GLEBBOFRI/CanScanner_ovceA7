@@ -14,11 +14,12 @@ typedef struct {
     size_t last_len;
     size_t total_transfers;
     size_t total_bytes;
+    bool fail;
 } mock_i2c_t;
 
 static int mock_i2c_send(uint8_t addr, const uint8_t *data, size_t len, void *user_data) {
     mock_i2c_t *mock = (mock_i2c_t *)user_data;
-    if (!mock || !data || len == 0) return -1;
+    if (!mock || !data || len == 0 || mock->fail) return -1;
 
     mock->last_addr = addr;
     mock->last_len = len < sizeof(mock->last_bytes) ? len : sizeof(mock->last_bytes);
@@ -60,6 +61,11 @@ static void test_init_and_power(void) {
     assert(err == SSD1306_OK);
     assert(dev.inverted == false);
     assert(mock.last_bytes[1] == 0xA6); /* CMD_SET_NORMAL_DISPLAY */
+
+    mock.fail = true;
+    assert(ssd1306_update(&dev) == SSD1306_ERR_COMM_FAIL);
+    assert(ssd1306_set_display_on(&dev, false) == SSD1306_ERR_COMM_FAIL && dev.display_on);
+    assert(ssd1306_init(&dev, 0x3C, mock_i2c_send, &mock) == SSD1306_ERR_COMM_FAIL && !dev.display_on);
 
     printf("  -> Init and power control PASS!\n");
 }
