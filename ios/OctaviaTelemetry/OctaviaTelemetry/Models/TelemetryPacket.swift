@@ -39,6 +39,8 @@ public enum OctaviaGATT: Sendable {
 
     public static var auxiliaryTelemetryUUID: CBUUID { CBUUID(string: "0000A705-0000-1000-8000-00805F9B34FB") }
     public static var auxiliaryTelemetryUUID16: CBUUID { CBUUID(string: "A705") }
+    public static var diagnosticUUID: CBUUID { CBUUID(string: "0000A706-0000-1000-8000-00805F9B34FB") }
+    public static var diagnosticUUID16: CBUUID { CBUUID(string: "A706") }
 }
 
 // MARK: - Valid Flags OptionSet
@@ -129,13 +131,38 @@ public struct TelemetryPacket: Sendable, Equatable, Identifiable {
         validFlags.contains(.canConnected)
     }
 
+    public enum OilSource: UInt8, Sendable {
+        case unspecified = 0
+        case estimate = 1
+        case ecu = 2
+        case limitedEstimate = 3
+        case startingEstimate = 4
+    }
+
+    public var oilSource: OilSource? {
+        guard validFlags.contains(.oilTemp) else { return nil }
+        return OilSource(rawValue: reserved) ?? .unspecified
+    }
+
+    public var oilSourceLabel: String {
+        switch oilSource {
+        case .estimate: return "РАСЧЁТ"
+        case .limitedEstimate: return "РАСЧЁТ · НЕПОЛНЫЕ ДАННЫЕ"
+        case .startingEstimate: return "ПРЕДВАРИТЕЛЬНЫЙ РАСЧЁТ"
+        case .ecu: return "ДАННЫЕ ЭБУ"
+        case .unspecified: return "ИСТОЧНИК НЕ УКАЗАН"
+        case nil: return "НЕТ ДАННЫХ"
+        }
+    }
+
     // Alert flag evaluations (matching thresholds and bitmasks)
     public var isOilOverheat: Bool {
-        (alertFlags.rawValue & (1 << 0)) != 0 || oilTempC > 108
+        guard oilSource == .ecu || oilSource == .unspecified else { return false }
+        return alertFlags.contains(.oilHigh) || oilTempC > 108
     }
 
     public var isCoolantOverheat: Bool {
-        (alertFlags.rawValue & (1 << 1)) != 0 || coolantTempC > 105
+        validFlags.contains(.coolantTemp) && ((alertFlags.rawValue & (1 << 1)) != 0 || coolantTempC > 105)
     }
 
     public var isBatteryLow: Bool {
@@ -147,11 +174,11 @@ public struct TelemetryPacket: Sendable, Equatable, Identifiable {
     }
 
     public var isFuelLow: Bool {
-        (alertFlags.rawValue & (1 << 4)) != 0 || fuelLevelTenthsL < 70
+        validFlags.contains(.fuelLevel) && ((alertFlags.rawValue & (1 << 4)) != 0 || fuelLevelTenthsL < 70)
     }
 
     public var isRPMRedline: Bool {
-        (alertFlags.rawValue & (1 << 5)) != 0 || engineRPM >= 5500
+        validFlags.contains(.engineRPM) && ((alertFlags.rawValue & (1 << 5)) != 0 || engineRPM >= 5500)
     }
 
     public var isDTCPresent: Bool {
@@ -249,10 +276,12 @@ public struct TelemetryPacket: Sendable, Equatable, Identifiable {
 
 public struct AuxiliaryTelemetryPacket: Sendable, Equatable {
     public let atfTemperatureC: Int16?
+    public let atfOutdated: Bool
     public let batterySOCPercent: UInt8?
 
     public init(atfTemperatureC: Int16?, batterySOCPercent: UInt8?) {
         self.atfTemperatureC = atfTemperatureC
+        self.atfOutdated = atfTemperatureC == nil
         self.batterySOCPercent = batterySOCPercent
     }
 
@@ -263,6 +292,7 @@ public struct AuxiliaryTelemetryPacket: Sendable, Equatable {
         let temperature = UInt16(data[start + 1]) | (UInt16(data[start + 2]) << 8)
         let soc = data[start + 3]
         self.atfTemperatureC = flags & 0x01 != 0 ? Int16(bitPattern: temperature) : nil
+        self.atfOutdated = flags & 0x04 != 0 || atfTemperatureC == nil
         self.batterySOCPercent = flags & 0x02 != 0 && soc <= 100 ? soc : nil
     }
 }
@@ -489,6 +519,9 @@ public enum ServiceCommandStatus: UInt8, Sendable {
     case timeout      = 0x03
     case errTransport = 0x04
     case invalidParam = 0x05
+    case readOnly     = 0x06
+    case conditions   = 0x07
+    case badResponse  = 0x08
 
     public var isSuccess: Bool { self == .success }
 }
@@ -541,5 +574,82 @@ public struct ServiceCommandResponse: Sendable, Equatable {
         self.status = ServiceCommandStatus(rawValue: data[1]) ?? .errTransport
         self.errorCode = data[2]
         self.reserved = data[3]
+    }
+}
+
+public enum DiagnosticModule: UInt8, CaseIterable, Identifiable, Sendable {
+    case engine = 0x01
+    case transmission = 0x02
+    case centralElectrics = 0x09
+    case instruments = 0x17
+    case gateway = 0x19
+
+    public var id: UInt8 { rawValue }
+
+    public var title: String {
+        switch self {
+        case .engine: "01 · Двигатель"
+        case .transmission: "02 · АКПП"
+        case .centralElectrics: "09 · Бортовая сеть и свет"
+        case .instruments: "17 · Панель приборов"
+        case .gateway: "19 · CAN-шлюз"
+        }
+    }
+}
+
+public struct DiagnosticFault: Equatable, Sendable {
+    public let rawCode: UInt32
+    public let status: UInt8
+
+    public var code: String {
+        let high = (rawCode >> 16) & 0xFF
+        let category = ["P", "C", "B", "U"][Int(high >> 6)]
+        return category + String(format: "%01X%01X%02X %02X", (high >> 4) & 3, high & 0xF,
+                                (rawCode >> 8) & 0xFF, rawCode & 0xFF)
+    }
+
+    public var description: String? {
+        rawCode >> 8 == 0x926A ? "Переключатель света" : nil
+    }
+
+    public var statusText: String {
+        if status & 0x01 != 0 { return "Активная" }
+        if status & 0x08 != 0 { return "Подтверждённая в памяти" }
+        if status & 0x04 != 0 { return "Ожидающая подтверждения" }
+        return "Статус " + String(format: "0x%02X", status)
+    }
+}
+
+public struct DiagnosticReport: Sendable {
+    public let token: UInt8
+    public let module: DiagnosticModule
+    public let operation: ServiceCommandId
+    public let status: ServiceCommandStatus
+    public let detail: UInt8
+    public let faults: [DiagnosticFault]
+    public var truncated: Bool { status == .success && operation == .readDTC && detail & 1 != 0 }
+
+    public init?(data: Data) {
+        let bytes = Array(data)
+        guard bytes.count >= 6, let module = DiagnosticModule(rawValue: bytes[1]),
+              let operation = ServiceCommandId(rawValue: bytes[2]),
+              operation == .readDTC || operation == .clearDTC,
+              let status = ServiceCommandStatus(rawValue: bytes[3]),
+              bytes[5] <= 32, bytes.count == 6 + Int(bytes[5]) * 4,
+              bytes[5] == 0 || (operation == .readDTC && status == .success)
+        else { return nil }
+        self.token = bytes[0]
+        self.module = module
+        self.operation = operation
+        self.status = status
+        self.detail = bytes[4]
+        var faults: [DiagnosticFault] = []
+        for i in stride(from: 6, to: bytes.count, by: 4) {
+            let high = UInt32(bytes[i]) << 16
+            let middle = UInt32(bytes[i + 1]) << 8
+            let low = UInt32(bytes[i + 2])
+            faults.append(DiagnosticFault(rawCode: high | middle | low, status: bytes[i + 3]))
+        }
+        self.faults = faults
     }
 }

@@ -308,9 +308,11 @@ final class TelemetryDecoderTests: XCTestCase {
     func testAuxiliaryTelemetryAndSlotCodes() {
         let packet = AuxiliaryTelemetryPacket(data: Data([0x03, 0xFB, 0xFF, 82]))
         XCTAssertEqual(packet?.atfTemperatureC, -5)
+        XCTAssertEqual(packet?.atfOutdated, false)
         XCTAssertEqual(packet?.batterySOCPercent, 82)
         let unavailable = AuxiliaryTelemetryPacket(data: Data([0x02, 90, 0, 255]))
         XCTAssertNil(unavailable?.atfTemperatureC)
+        XCTAssertEqual(unavailable?.atfOutdated, true)
         XCTAssertNil(unavailable?.batterySOCPercent)
         XCTAssertNil(AuxiliaryTelemetryPacket(data: Data([1, 2, 3])))
         let config = SlotConfig(slot0: .atfTemp, slot1: .batterySOC, slot2: .batteryVolt, slot3: .disabled)
@@ -319,6 +321,54 @@ final class TelemetryDecoderTests: XCTestCase {
         let offline = TelemetryPacket(data: Data(repeating: 0, count: 20))
         XCTAssertFalse(offline?.isBatteryLow ?? true)
         XCTAssertFalse(offline?.isAlternatorCharging ?? true)
+    }
+
+    func testDiagnosticReportSeparatesEmptyFaultsAndControllerErrors() {
+        let snapshot = DiagnosticReport(data: Data([7, 0x09, 2, 0, 0, 2,
+                                                    0x92, 0x6A, 0x29, 0x09, 0xC0, 0x10, 0, 0x08]))
+        XCTAssertEqual(snapshot?.module, .centralElectrics)
+        XCTAssertEqual(snapshot?.faults.map(\.code), ["B126A 29", "U0010 00"])
+        XCTAssertEqual(snapshot?.faults.first?.description, "Переключатель света")
+        XCTAssertEqual(snapshot?.faults.first?.statusText, "Активная")
+        XCTAssertEqual(snapshot?.faults.last?.statusText, "Подтверждённая в памяти")
+        XCTAssertEqual(DiagnosticReport(data: Data([8, 9, 2, 0, 0, 0]))?.status, .success)
+        let refused = DiagnosticReport(data: Data([9, 9, 1, 2, 0x22, 0]))
+        XCTAssertEqual(refused?.status, .failedNRC)
+        XCTAssertEqual(refused?.detail, 0x22)
+        XCTAssertNil(DiagnosticReport(data: Data([9, 9, 2, 0, 0, 1, 0x92, 0x6A, 0x29])))
+        XCTAssertNil(DiagnosticReport(data: Data([9, 9, 1, 0, 0, 1, 0, 0, 0, 0])))
+    }
+
+    func testATFRetainsSignedValueWithOutdatedFlag() {
+        let outdated = AuxiliaryTelemetryPacket(data: Data([0x07, 0xFB, 0xFF, 82]))
+        XCTAssertEqual(outdated?.atfTemperatureC, -5)
+        XCTAssertEqual(outdated?.atfOutdated, true)
+        XCTAssertEqual(outdated?.batterySOCPercent, 82)
+        let fresh = AuxiliaryTelemetryPacket(data: Data([0x03, 0xFB, 0xFF, 82]))
+        XCTAssertEqual(fresh?.atfTemperatureC, outdated?.atfTemperatureC)
+        XCTAssertEqual(fresh?.atfOutdated, false)
+    }
+
+    func testOilSourceAndAlerts() {
+        var bytes = Data(repeating: 0, count: 20)
+        bytes[4] = 120
+        bytes[17] = 0x01
+        XCTAssertEqual(TelemetryPacket(data: bytes)?.oilSource, .unspecified)
+        bytes[19] = 1
+        XCTAssertEqual(TelemetryPacket(data: bytes)?.oilSource, .estimate)
+        XCTAssertEqual(TelemetryPacket(data: bytes)?.isOilOverheat, false)
+        bytes[19] = 2
+        XCTAssertEqual(TelemetryPacket(data: bytes)?.oilSource, .ecu)
+        XCTAssertEqual(TelemetryPacket(data: bytes)?.isOilOverheat, true)
+        bytes[19] = 3
+        XCTAssertEqual(TelemetryPacket(data: bytes)?.oilSource, .limitedEstimate)
+        bytes[19] = 4
+        XCTAssertEqual(TelemetryPacket(data: bytes)?.oilSource, .startingEstimate)
+        XCTAssertEqual(TelemetryPacket(data: bytes)?.isOilOverheat, false)
+        bytes[17] = 0
+        XCTAssertNil(TelemetryPacket(data: bytes)?.oilSource)
+        let rejected = ServiceCommandResponse(data: Data([0x01, 0x06, 0, 0]))
+        XCTAssertEqual(rejected?.status, .readOnly)
     }
 
     // Test Vector 10: Voltage Boundary Stress (0V, 11.8V, 11.899V, 11.9V, 13.199V, 13.2V, 15.0V, 15.001V, 15.5V)

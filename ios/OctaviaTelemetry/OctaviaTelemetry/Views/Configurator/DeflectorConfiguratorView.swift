@@ -191,7 +191,7 @@ private struct QuadrantOLEDPreview: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack {
-                Text(sensor.shortSymbol)
+                Text(sensorLabel)
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundColor(VAGTheme.skodaGreen)
                 Spacer()
@@ -203,10 +203,12 @@ private struct QuadrantOLEDPreview: View {
             Spacer()
 
             Text(sensorValueString)
-                .font(.system(size: 20, weight: .heavy, design: .monospaced))
+                .font(.system(size: sensor == .atfTemp && bluetooth.atfTemperatureC == nil ? 12 : 20,
+                              weight: .heavy, design: .monospaced))
                 .foregroundColor(sensor == .disabled ? Color.gray : Color.white)
 
-            Text(sensor.unit)
+            Text(sensor == .atfTemp && bluetooth.atfOutdated ?
+                 (bluetooth.atfTemperatureC == nil ? "" : "Устаревший") : sensor.unit)
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundColor(VAGTheme.textMuted)
         }
@@ -214,22 +216,33 @@ private struct QuadrantOLEDPreview: View {
         .padding(6)
     }
 
+    private var sensorLabel: String {
+        guard sensor == .oilTemp, let source = bluetooth.telemetry?.oilSource else { return sensor.shortSymbol }
+        switch source {
+        case .estimate, .limitedEstimate: return "OIL EST"
+        case .startingEstimate: return "OIL EST*"
+        case .ecu: return "OIL ECU"
+        case .unspecified: return "OIL"
+        }
+    }
+
     private var sensorValueString: String {
         if sensor == .atfTemp {
-            return bluetooth.auxiliaryTelemetry?.atfTemperatureC.map { String($0) } ?? "--"
+            guard let atf = bluetooth.atfTemperatureC else { return "Устаревший" }
+            return bluetooth.atfOutdated ? "\(atf) °C" : String(atf)
         }
         if sensor == .batterySOC {
             return bluetooth.auxiliaryTelemetry?.batterySOCPercent.map { String($0) } ?? "--"
         }
         guard let telem = bluetooth.telemetry else { return "--" }
         switch sensor {
-        case .oilTemp:      return "\(telem.oilTempC)"
-        case .coolantTemp:  return "\(telem.coolantTempC)"
+        case .oilTemp:      return telem.validFlags.contains(.oilTemp) ? "\(telem.oilTempC)" : "--"
+        case .coolantTemp:  return telem.validFlags.contains(.coolantTemp) ? "\(telem.coolantTempC)" : "--"
         case .batteryVolt:  return telem.validFlags.contains(.batteryVolt) ? String(format: "%.1f", telem.batteryVolts) : "--"
-        case .fuelLevel:    return String(format: "%.0f", telem.fuelLiters)
-        case .intakeTemp:   return "\(telem.intakeTempC)"
-        case .vehicleSpeed: return "\(telem.vehicleSpeedKmh)"
-        case .engineRPM100: return "\(telem.engineRPM / 100)"
+        case .fuelLevel:    return telem.validFlags.contains(.fuelLevel) ? String(format: "%.0f", telem.fuelLiters) : "--"
+        case .intakeTemp:   return telem.validFlags.contains(.intakeTemp) ? "\(telem.intakeTempC)" : "--"
+        case .vehicleSpeed: return telem.validFlags.contains(.vehicleSpeed) ? "\(telem.vehicleSpeedKmh)" : "--"
+        case .engineRPM100: return telem.validFlags.contains(.engineRPM) ? "\(telem.engineRPM / 100)" : "--"
         case .disabled:     return "OFF"
         case .atfTemp, .batterySOC: return "--"
         }

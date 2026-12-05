@@ -44,7 +44,8 @@ public struct LiveCockpitView: View {
                     .vagCard()
 
                     // Tachometer Gauge
-                    TachometerGaugeView(rpm: bluetooth.telemetry?.engineRPM ?? 0)
+                    TachometerGaugeView(rpm: bluetooth.telemetry?.validFlags.contains(.engineRPM) == true ?
+                                            bluetooth.telemetry?.engineRPM ?? 0 : 0)
                         .frame(maxWidth: .infinity)
                 }
                 .padding(.horizontal)
@@ -52,12 +53,14 @@ public struct LiveCockpitView: View {
                 // MARK: - Temperature Gauges (Oil & Coolant)
                 HStack(spacing: 16) {
                     // Oil Temperature Gauge
+                    let oilSource = bluetooth.telemetry?.oilSource
                     let oilTemp = bluetooth.telemetry?.oilTempC ?? 0
                     let isOilHot = bluetooth.telemetry?.isOilOverheat ?? false
                     TemperatureCard(
                         title: "МАСЛО",
-                        value: "\(oilTemp) °C",
-                        subtitle: isOilHot ? "ПЕРЕГРЕВ > 108°" : "Норма: 75..105°",
+                        value: oilSource != nil ? "\(oilTemp) °C" : "—",
+                        subtitle: bluetooth.isDemoMode ? "ДЕМО" :
+                                  (isOilHot ? "ВЫШЕ 108°" : bluetooth.telemetry?.oilSourceLabel ?? "НЕТ ДАННЫХ"),
                         icon: "drop.fill",
                         progress: calculateOilProgress(oilTemp),
                         accentColor: isOilHot ? VAGTheme.criticalRed : (oilTemp < 75 ? VAGTheme.coolantBlue : VAGTheme.skodaGreen),
@@ -65,12 +68,13 @@ public struct LiveCockpitView: View {
                     )
 
                     // Coolant Temperature Gauge
+                    let hasCoolant = bluetooth.telemetry?.validFlags.contains(.coolantTemp) == true
                     let coolantTemp = bluetooth.telemetry?.coolantTempC ?? 0
                     let isCoolantHot = bluetooth.telemetry?.isCoolantOverheat ?? false
                     TemperatureCard(
                         title: "ОЖ ДВС",
-                        value: "\(coolantTemp) °C",
-                        subtitle: isCoolantHot ? "ПЕРЕГРЕВ > 105°" : "Термостат 90°",
+                        value: hasCoolant ? "\(coolantTemp) °C" : "—",
+                        subtitle: isCoolantHot ? "ВЫШЕ 105°" : (hasCoolant ? "ДАННЫЕ ЭБУ" : "НЕТ ДАННЫХ"),
                         icon: "thermometer.medium",
                         progress: calculateCoolantProgress(coolantTemp),
                         accentColor: isCoolantHot ? VAGTheme.criticalRed : VAGTheme.skodaGreen,
@@ -79,13 +83,17 @@ public struct LiveCockpitView: View {
                 }
                 .padding(.horizontal)
 
-                if bluetooth.supportsAuxiliarySlots {
-                    let atf = bluetooth.auxiliaryTelemetry?.atfTemperatureC.map { "\($0) °C" } ?? "—"
+                if bluetooth.supportsAuxiliarySlots || bluetooth.atfTemperatureC != nil {
                     HStack {
                         Label("Масло АКПП", systemImage: "thermometer.medium")
                             .foregroundColor(VAGTheme.textMuted)
                         Spacer()
-                        Text(atf).monospacedDigit()
+                        if let value = bluetooth.atfTemperatureC {
+                            Text("\(value) °C").monospacedDigit()
+                        }
+                        if bluetooth.atfOutdated {
+                            Text("Устаревший").foregroundColor(VAGTheme.warningAmber)
+                        }
                     }
                     .font(.system(size: 13, weight: .semibold))
                     .vagCard()
@@ -173,8 +181,9 @@ public struct LiveCockpitView: View {
                             Spacer()
                         }
 
-                        let fuel = bluetooth.telemetry?.fuelLiters ?? 0.0
-                        Text(String(format: "%.1f Л", fuel))
+                        let hasFuel = bluetooth.telemetry?.validFlags.contains(.fuelLevel) == true
+                        let fuel = hasFuel ? bluetooth.telemetry?.fuelLiters ?? 0.0 : 0.0
+                        Text(hasFuel ? String(format: "%.1f Л", fuel) : "— Л")
                             .font(.system(size: 26, weight: .black, design: .rounded))
                             .monospacedDigit()
                             .foregroundColor(VAGTheme.instrumentWhite)
@@ -195,7 +204,8 @@ public struct LiveCockpitView: View {
 
                         HStack {
                             let intake = bluetooth.telemetry?.intakeTempC ?? 0
-                            Text("Впуск: \(intake) °C")
+                            let hasIntake = bluetooth.telemetry?.validFlags.contains(.intakeTemp) == true
+                            Text(hasIntake ? "Впуск: \(intake) °C" : "Впуск: —")
                                 .font(.system(size: 10, weight: .medium, design: .rounded))
                                 .foregroundColor(VAGTheme.textMuted)
                             Spacer()
@@ -211,7 +221,7 @@ public struct LiveCockpitView: View {
                 // MARK: - Warning Banners
                 if let alert = bluetooth.telemetry?.alertFlags, alert.hasAnyAlert {
                     VStack(spacing: 6) {
-                        if alert.contains(.oilHigh) {
+                        if bluetooth.telemetry?.isOilOverheat == true {
                             AlertBanner(title: "Внимание: Высокая температура масла (>108 °C)", icon: "exclamationmark.triangle.fill")
                         }
                         if alert.contains(.coolantHigh) {
