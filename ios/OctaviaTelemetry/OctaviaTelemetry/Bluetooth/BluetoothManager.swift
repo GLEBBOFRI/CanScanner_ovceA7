@@ -45,15 +45,6 @@ public final class BluetoothManager: NSObject, ObservableObject {
     @Published public private(set) var logs: [String] = []
     @Published public private(set) var logText: String = ""
     @Published public private(set) var currentDiagMode: DiagMode = .obd2Std
-    @Published public var isDemoMode: Bool = false {
-        didSet {
-            if isDemoMode {
-                startDemoSimulation()
-            } else {
-                stopDemoSimulation()
-            }
-        }
-    }
 
     private var centralManager: CBCentralManager?
     private var peripheral: CBPeripheral?
@@ -76,26 +67,14 @@ public final class BluetoothManager: NSObject, ObservableObject {
     private var lastTelemetryAt: ContinuousClock.Instant?
     private var lastAuxiliaryAt: ContinuousClock.Instant?
     private var atfPeripheralID: UUID?
-    private var demoTimer: Timer?
-    private var demoTick: Double = 0
 
-    public var supportsAuxiliarySlots: Bool { hasAuxiliaryTelemetry || isDemoMode }
+    public var supportsAuxiliarySlots: Bool { hasAuxiliaryTelemetry }
     public var atfTemperatureC: Int16? { auxiliaryTelemetry?.atfTemperatureC ?? lastKnownATF }
     public var atfOutdated: Bool { auxiliaryTelemetry?.atfOutdated ?? true }
 
     override public init() {
         super.init()
         self.centralManager = CBCentralManager(delegate: self, queue: nil)
-
-        #if targetEnvironment(simulator)
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            guard let self = self else { return }
-            if self.connectionStatus == .disconnected {
-                self.isDemoMode = true
-            }
-        }
-        #endif
     }
 
     // MARK: - Public Control API
@@ -155,18 +134,7 @@ public final class BluetoothManager: NSObject, ObservableObject {
     public func sendClearDTC(module: DiagnosticModule = .centralElectrics,
                              completion: (@MainActor @Sendable (Bool, String) -> Void)? = nil) {
         lastDTCResult = nil
-        if isDemoMode && peripheral?.state != .connected {
-            isClearingDTC = true
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(1.2))
-                guard let self else { return }
-                self.isClearingDTC = false
-                self.dtcReport = DiagnosticReport(data: Data([0, module.rawValue, 2, 0, 0, 0]))
-                let message = "Демо: очистка подтверждена (0x54)"
-                self.lastDTCResult = message
-                completion?(true, message)
-            }
-        } else if dtcChar == nil {
+        if dtcChar == nil {
             let message = connectionStatus == .connected ? "Обнови прошивку для чтения и очистки ошибок" :
                           "Нет подключения к блоку управления"
             self.lastDTCResult = message
@@ -179,13 +147,6 @@ public final class BluetoothManager: NSObject, ObservableObject {
     private func requestFaultCodes(_ operation: ServiceCommandId, module: DiagnosticModule) {
         guard !dtcInProgress else { return }
         dtcReport = nil
-        if isDemoMode && peripheral?.state != .connected {
-            let bytes: [UInt8] = module == .centralElectrics ?
-                [0, module.rawValue, 2, 0, 0, 1, 0x92, 0x6A, 0x29, 0x08] :
-                [0, module.rawValue, 2, 0, 0, 0]
-            dtcReport = DiagnosticReport(data: Data(bytes))
-            return
-        }
         guard let peripheral, let characteristic = dtcChar, peripheral.state == .connected else {
             lastDTCResult = "Для диагностики нужна плата с новой прошивкой"
             return
@@ -263,23 +224,6 @@ public final class BluetoothManager: NSObject, ObservableObject {
             let req = ServiceCommandRequest.setDiagnosticMode(mode)
             p.writeValue(req.serialize(), for: char, type: .withResponse)
             appendLogLine("[APP] Switch mode command sent: \(mode.title)")
-        } else if isDemoMode {
-            self.currentDiagMode = mode
-            appendLogLine("[APP] Switch mode (Demo): \(mode.title)")
-            appendLogLine("[MODE] Active: MODE \(mode.rawValue) (\(mode.title))")
-            if mode == .obd2Std {
-                appendLogLine("[OBD TX] 0x7DF Mode 01 PID 0x0C (RPM)")
-                appendLogLine("[OBD RX] 0x7E8 PID 0x0C RPM: 840 rpm")
-            } else if mode == .udsExtended {
-                appendLogLine("[UDS TX] 0x7E0 DiagnosticSessionControl(ExtendedSession 0x03)")
-                appendLogLine("[UDS RX] 0x7E8 SessionControl (0x50 0x03) Extended Session ACTIVE")
-                appendLogLine("[UDS TX] 0x7E0 TesterPresent (0x3E 0x80)")
-            } else if mode == .udsDefault {
-                appendLogLine("[DEMO] WWH-OBD, стандартная диагностическая сессия")
-            } else if mode == .sniffer {
-                appendLogLine("[SNIFF] Passive sniffer active (Pins 6/14 GPIO 4 TX OFF)")
-                appendLogLine("[SNIFF] 0x280 DLC:8 [49 0E 00 28 0E 00 1B 00]")
-            }
         }
     }
 
@@ -327,78 +271,6 @@ public final class BluetoothManager: NSObject, ObservableObject {
 
         """
         return header + logs.joined(separator: "\n") + "\n"
-    }
-
-    // MARK: - Demo Simulation Mode
-
-    private func startDemoSimulation() {
-        stopDemoSimulation()
-        demoTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.publishDemoTick() }
-        }
-    }
-
-    private func publishDemoTick() {
-        demoTick += 0.1
-
-        let baseRPM: Double = 820.0 + 800.0 * (1.0 + sin(demoTick * 0.8))
-        let baseSpeed: Double = 40.0 + 35.0 * (1.0 + sin(demoTick * 0.4))
-        let oilTemp: Int16 = Int16(92.0 + 3.0 * sin(demoTick * 0.05))
-        let coolantTemp: Int16 = 90
-        let voltageMV: UInt16 = UInt16(14150.0 + 150.0 * sin(demoTick * 0.3))
-
-        let packet = TelemetryPacket(
-            sequenceId: UInt16(fmod(demoTick * 10, 65535)),
-            timestampMs: UInt16(fmod(demoTick * 1000, 65535)),
-            oilTempC: oilTemp,
-            coolantTempC: coolantTemp,
-            batteryMilliVolts: voltageMV,
-            engineRPM: UInt16(baseRPM),
-            vehicleSpeedKmh: UInt16(baseSpeed),
-            fuelLevelTenthsL: 450,
-            intakeTempC: 22,
-            validFlags: .allSensors,
-            alertFlags: TelemetryAlertFlags(rawValue: 0),
-            reserved: 0
-        )
-
-        if connectionStatus != .connected {
-            connectionStatus = .connected
-        }
-        telemetry = packet
-        auxiliaryTelemetry = AuxiliaryTelemetryPacket(
-            atfTemperatureC: currentDiagMode == .sniffer ? nil : 84,
-            batterySOCPercent: currentDiagMode == .sniffer ? nil : 78
-        )
-
-        // Periodic diagnostic log stream simulation in Demo Mode (1 Hz)
-        if Int(demoTick * 10) % 10 == 0 {
-            switch currentDiagMode {
-            case .obd2Std:
-                appendLogLine("[OBD TX] 0x7DF Mode 01 PID 0x0C (RPM)")
-                appendLogLine(String(format: "[OBD RX] 0x7E8 PID 0x0C RPM: %u rpm", UInt16(baseRPM)))
-                appendLogLine("[OBD TX] 0x7DF Mode 01 PID 0x05 (Coolant)")
-                appendLogLine("[OBD RX] 0x7E8 PID 0x05 Coolant: 90 C")
-            case .udsExtended:
-                appendLogLine("[DEMO] WWH-OBD 22 F45C: \(oilTemp) °C")
-                appendLogLine("[DEMO] WWH-OBD 22 F442: \(voltageMV) мВ")
-            case .udsDefault:
-                appendLogLine("[DEMO] WWH-OBD 22 F405: \(coolantTemp) °C")
-            case .sniffer:
-                let sniffIds = [0x280, 0x0FD, 0x120, 0x320, 0x570]
-                let randId = sniffIds[Int(demoTick) % sniffIds.count]
-                appendLogLine(String(format: "[SNIFF] 0x%03X DLC:8 [49 0E 00 28 0E 00 1B 00]", randId))
-            }
-        }
-    }
-
-    private func stopDemoSimulation() {
-        if demoTimer != nil {
-            telemetry = nil
-            auxiliaryTelemetry = nil
-        }
-        demoTimer?.invalidate()
-        demoTimer = nil
     }
 
     // MARK: - Exponential Backoff Reconnect
@@ -455,7 +327,6 @@ extension BluetoothManager: @preconcurrency CBCentralManagerDelegate {
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         self.connectionStatus = .connected
         self.reconnectAttempt = 0
-        self.isDemoMode = false
 
         self.telemetry = nil
         self.auxiliaryTelemetry = nil

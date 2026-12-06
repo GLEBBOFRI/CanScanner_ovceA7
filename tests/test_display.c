@@ -2,7 +2,7 @@
  * @file test_display.c
  * @brief Comprehensive Unit Verification Suite for TM1637 Display Driver Subsystem
  *
- * Genuine hardware protocol simulation and verification:
+ * Hardware protocol verification:
  * - Bit-banging protocol analysis (start, stop, LSB-first byte tx, 9th-clock ACK)
  * - 7-segment font generator bitmask validation
  * - 8-level hardware PWM brightness commands
@@ -62,7 +62,7 @@ static int g_tests_passed = 0;
 } while (0)
 
 /* ========================================================================= */
-/* Mock HAL Protocol Capture & Simulation Engine                             */
+/* Mock HAL and Protocol Capture                             */
 /* ========================================================================= */
 
 #define MOCK_EVENT_LOG_SIZE 2048U

@@ -9,11 +9,7 @@ add_compile_options(-Wall -Wextra -Wpedantic -Werror -O2 -g)
 
 include_directories(src)
 
-set(COMMON_SOURCES
-    src/bus/can_frame.c
-    src/sim/can_dump_parser.c
-    src/sim/can_bus_sim.c
-)
+set(COMMON_SOURCES src/bus/can_frame.c)
 
 set(ISOTP_SOURCES
     src/isotp/isotp_fsm.c
@@ -48,14 +44,7 @@ set(PIPELINE_SOURCES
     ${MODEL_SOURCES}
 )
 
-set(HOST_OLED_SOURCES
-    ${COMMON_SOURCES} ${ISOTP_SOURCES} ${UDS_SOURCES} ${VM_SOURCES}
-    src/display/ssd1306.c src/sim/oled_preview.c
-)
-add_executable(telemetry_app src/main.c ${HOST_OLED_SOURCES})
-add_executable(vcan_cli sim/vcan_cli.c ${HOST_OLED_SOURCES})
-
-add_executable(test_can_sim tests/test_can_sim.c ${COMMON_SOURCES})
+add_executable(test_can_frame tests/test_can_frame.c ${COMMON_SOURCES})
 add_executable(test_isotp tests/test_isotp.c ${ISOTP_SOURCES} ${COMMON_SOURCES})
 add_executable(test_uds tests/test_uds.c ${UDS_SOURCES} ${ISOTP_SOURCES} ${COMMON_SOURCES})
 add_executable(test_display tests/test_display.c ${DISPLAY_SOURCES})
@@ -82,12 +71,12 @@ target_include_directories(e2e_runner PRIVATE tests/e2e)
 add_executable(stress_vm tests/stress_vm.c ${VM_SOURCES})
 add_executable(stress_hardware tests/stress_hardware.c ${DISPLAY_SOURCES})
 
-foreach(assert_test test_oil_observer test_can_sim test_display test_vm test_ssd1306 test_adversarial_ble_wire test_vehicle_aux)
+foreach(assert_test test_oil_observer test_can_frame test_display test_vm test_ssd1306 test_adversarial_ble_wire test_vehicle_aux)
     target_compile_options(${assert_test} PRIVATE -UNDEBUG)
 endforeach()
 
 enable_testing()
-add_test(NAME can_sim_tests COMMAND test_can_sim)
+add_test(NAME can_frame_tests COMMAND test_can_frame)
 add_test(NAME isotp_tests COMMAND test_isotp)
 add_test(NAME uds_tests COMMAND test_uds)
 add_test(NAME display_tests COMMAND test_display)
@@ -100,15 +89,3 @@ add_test(NAME vehicle_aux_tests COMMAND test_vehicle_aux)
 add_test(NAME e2e_tests COMMAND e2e_runner)
 add_test(NAME stress_vm_tests COMMAND stress_vm)
 add_test(NAME stress_hardware_tests COMMAND stress_hardware)
-
-set_tests_properties(can_sim_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(isotp_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(uds_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(display_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(ssd1306_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(vm_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(oil_observer_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(adversarial_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(e2e_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(stress_vm_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-set_tests_properties(stress_hardware_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

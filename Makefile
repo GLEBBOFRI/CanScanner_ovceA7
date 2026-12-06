@@ -2,20 +2,15 @@ CC = clang
 CFLAGS = -std=c17 -Wall -Wextra -Wpedantic -Werror -O2 -g -I./src
 BUILD_DIR = build
 
-SRC_COMMON = src/bus/can_frame.c src/sim/can_dump_parser.c src/sim/can_bus_sim.c
+SRC_COMMON = src/bus/can_frame.c
 ISOTP_SRC = src/isotp/isotp_fsm.c src/isotp/isotp.c
 UDS_SRC = src/uds/uds_dtc.c src/uds/uds_client.c
 DISPLAY_SRC = src/display/tm1637.c src/display/display_engine.c src/display/ssd1306.c
-OLED_PREVIEW_SRC = src/display/ssd1306.c src/sim/oled_preview.c
 VM_SRC = src/vm/vm.c
 MODEL_SRC = src/model/oil_thermal_observer.c
 PIPELINE_SRC = $(SRC_COMMON) $(ISOTP_SRC) $(UDS_SRC) $(DISPLAY_SRC) $(VM_SRC) $(MODEL_SRC)
 
-HOST_OLED_SRC = $(SRC_COMMON) $(ISOTP_SRC) $(UDS_SRC) $(VM_SRC) $(OLED_PREVIEW_SRC)
-APP_SRC = src/main.c $(HOST_OLED_SRC)
-CLI_SRC = sim/vcan_cli.c $(HOST_OLED_SRC)
-
-TEST_SRC = tests/test_can_sim.c $(SRC_COMMON)
+TEST_SRC = tests/test_can_frame.c $(SRC_COMMON)
 TEST_ISOTP_SRC = tests/test_isotp.c $(ISOTP_SRC) $(SRC_COMMON)
 TEST_UDS_SRC = tests/test_uds.c $(UDS_SRC) $(ISOTP_SRC) $(SRC_COMMON)
 TEST_DISPLAY_SRC = tests/test_display.c $(DISPLAY_SRC)
@@ -34,9 +29,7 @@ E2E_SRC = tests/e2e/e2e_runner.c \
           $(PIPELINE_SRC)
 E2E_CFLAGS = $(CFLAGS) -I./tests/e2e
 
-ALL_BINS = $(BUILD_DIR)/vcan_cli \
-           $(BUILD_DIR)/telemetry_app \
-           $(BUILD_DIR)/test_can_sim \
+ALL_BINS = $(BUILD_DIR)/test_can_frame \
            $(BUILD_DIR)/test_isotp \
            $(BUILD_DIR)/test_uds \
            $(BUILD_DIR)/test_display \
@@ -50,7 +43,7 @@ ALL_BINS = $(BUILD_DIR)/vcan_cli \
            $(BUILD_DIR)/stress_vm \
            $(BUILD_DIR)/stress_hardware
 
-.PHONY: all clean test e2e_test stress_test check test_adversarial run firmware
+.PHONY: all clean test e2e_test stress_test check test_adversarial firmware
 
 all: $(ALL_BINS)
 
@@ -59,17 +52,11 @@ $(ALL_BINS): $(wildcard src/*/*.h firmware/include/*.h tests/e2e/*.h)
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
-$(BUILD_DIR)/telemetry_app: $(APP_SRC) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(APP_SRC) -o $(BUILD_DIR)/telemetry_app
-
-$(BUILD_DIR)/vcan_cli: $(CLI_SRC) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(CLI_SRC) -o $(BUILD_DIR)/vcan_cli
-
 $(BUILD_DIR)/e2e_runner: $(E2E_SRC) | $(BUILD_DIR)
 	$(CC) $(E2E_CFLAGS) $(E2E_SRC) -o $(BUILD_DIR)/e2e_runner
 
-$(BUILD_DIR)/test_can_sim: $(TEST_SRC) | $(BUILD_DIR)
-	$(CC) $(CFLAGS) $(TEST_SRC) -o $(BUILD_DIR)/test_can_sim
+$(BUILD_DIR)/test_can_frame: $(TEST_SRC) | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(TEST_SRC) -o $(BUILD_DIR)/test_can_frame
 
 $(BUILD_DIR)/test_isotp: $(TEST_ISOTP_SRC) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(TEST_ISOTP_SRC) -o $(BUILD_DIR)/test_isotp
@@ -104,8 +91,8 @@ $(BUILD_DIR)/stress_vm: $(STRESS_VM_SRC) | $(BUILD_DIR)
 $(BUILD_DIR)/stress_hardware: $(STRESS_HARDWARE_SRC) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(STRESS_HARDWARE_SRC) -o $(BUILD_DIR)/stress_hardware
 
-test: $(BUILD_DIR)/test_can_sim $(BUILD_DIR)/test_isotp $(BUILD_DIR)/test_uds $(BUILD_DIR)/test_display $(BUILD_DIR)/test_ssd1306 $(BUILD_DIR)/test_vm $(BUILD_DIR)/test_oil_observer $(BUILD_DIR)/test_adversarial $(BUILD_DIR)/test_adversarial_ble_wire $(BUILD_DIR)/test_vehicle_aux
-	./$(BUILD_DIR)/test_can_sim
+test: $(BUILD_DIR)/test_can_frame $(BUILD_DIR)/test_isotp $(BUILD_DIR)/test_uds $(BUILD_DIR)/test_display $(BUILD_DIR)/test_ssd1306 $(BUILD_DIR)/test_vm $(BUILD_DIR)/test_oil_observer $(BUILD_DIR)/test_adversarial $(BUILD_DIR)/test_adversarial_ble_wire $(BUILD_DIR)/test_vehicle_aux
+	./$(BUILD_DIR)/test_can_frame
 	./$(BUILD_DIR)/test_isotp
 	./$(BUILD_DIR)/test_uds
 	./$(BUILD_DIR)/test_display
@@ -131,9 +118,6 @@ firmware:
 
 test_adversarial: $(BUILD_DIR)/test_adversarial
 	./$(BUILD_DIR)/test_adversarial
-
-run: $(BUILD_DIR)/telemetry_app
-	./$(BUILD_DIR)/telemetry_app
 
 clean:
 	rm -rf $(BUILD_DIR)

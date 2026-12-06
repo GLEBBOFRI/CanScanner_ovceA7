@@ -59,8 +59,7 @@ public struct LiveCockpitView: View {
                     TemperatureCard(
                         title: "МАСЛО",
                         value: oilSource != nil ? "\(oilTemp) °C" : "—",
-                        subtitle: bluetooth.isDemoMode ? "ДЕМО" :
-                                  (isOilHot ? "ВЫШЕ 108°" : bluetooth.telemetry?.oilSourceLabel ?? "НЕТ ДАННЫХ"),
+                        subtitle: isOilHot ? "ВЫШЕ 108°" : bluetooth.telemetry?.oilSourceLabel ?? "НЕТ ДАННЫХ",
                         icon: "drop.fill",
                         progress: calculateOilProgress(oilTemp),
                         accentColor: isOilHot ? VAGTheme.criticalRed : (oilTemp < 75 ? VAGTheme.coolantBlue : VAGTheme.skodaGreen),

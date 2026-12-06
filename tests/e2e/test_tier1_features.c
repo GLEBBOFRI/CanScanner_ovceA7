@@ -1,12 +1,10 @@
 /**
  * @file test_tier1_features.c
- * @brief Tier 1: Comprehensive Feature Coverage (Features 1..30 in Specification Feature Inventory)
- * >= 5 genuine test cases per feature (Total 150 test cases)
+ * @brief Tier 1: Protocol and display feature checks
  * Standard: C17 (-std=c17 -Wall -Wextra -Wpedantic -Werror -O2)
  */
 
 #include "e2e_harness.h"
-#include "sim/can_dump_parser.h"
 
 /* Forward declaration for tier 1 entry */
 void run_tier1_features(void);
@@ -124,7 +122,7 @@ static void test_feat3_isotp_cf(void) {
     uint8_t next_sn2 = (next_sn + 1) & 0x0F;
     E2E_ASSERT_EQ(next_sn2, 1, "%u", "Feat 3.4: Sequence counter 0 increments to 1");
 
-    /* Case 5: Reassembled VIN string matches sample dump */
+    /* Case 5: Reassembled VIN string matches test payload */
     uint8_t assembled[32];
     uint16_t len = isotp_receive(&link, assembled, sizeof(assembled));
     E2E_ASSERT_EQ(len, 20, "%u", "Feat 3.5: Full VIN response length is 20");
@@ -266,53 +264,6 @@ static void test_feat7_isotp_4095b(void) {
     /* Case 5: Zero-padding on final CF */
     uint8_t final_cf_bytes = rem_bytes % 7;
     E2E_ASSERT_EQ(final_cf_bytes, 1, "%u", "Feat 7.5: Final CF contains 1 byte payload and 6 zero-padding bytes");
-}
-
-/* ========================================================================= */
-/* FEATURE 8: CAN Bus Sim Fixes & Virtual ECU                                */
-/* ========================================================================= */
-static void test_feat8_can_sim_fixes(void) {
-    e2e_ecu_model_t ecu;
-    e2e_ecu_model_init_default(&ecu);
-    e2e_can_bus_t bus;
-    e2e_can_bus_init(&bus);
-
-    /* Case 1: ECU responds to OBD-II PID 0x0C (RPM) */
-    can_frame_t req;
-    uint8_t d_rpm[8] = { 0x02, 0x01, 0x0C, 0, 0, 0, 0, 0 };
-    can_frame_init(&req, CAN_ID_TESTER_REQ, d_rpm, 8, 1000);
-    e2e_ecu_process_frame(&ecu, &req, &bus);
-    can_frame_t resp;
-    bool ok1 = e2e_can_bus_pop(&bus, &resp);
-    E2E_ASSERT(ok1 && resp.can_id == CAN_ID_ECU_RESP, "Feat 8.1: ECU responds on 0x7E8 to PID 0x0C");
-
-    /* Case 2: ECU responds to PID 0x0D (Speed) */
-    uint8_t d_spd[8] = { 0x02, 0x01, 0x0D, 0, 0, 0, 0, 0 };
-    can_frame_init(&req, CAN_ID_TESTER_REQ, d_spd, 8, 2000);
-    e2e_ecu_process_frame(&ecu, &req, &bus);
-    bool ok2 = e2e_can_bus_pop(&bus, &resp);
-    E2E_ASSERT(ok2 && resp.data[2] == 0x0D, "Feat 8.2: ECU returns Speed PID 0x0D");
-
-    /* Case 3: ECU responds to PID 0x05 (Coolant) */
-    uint8_t d_clt[8] = { 0x02, 0x01, 0x05, 0, 0, 0, 0, 0 };
-    can_frame_init(&req, CAN_ID_TESTER_REQ, d_clt, 8, 3000);
-    e2e_ecu_process_frame(&ecu, &req, &bus);
-    bool ok3 = e2e_can_bus_pop(&bus, &resp);
-    E2E_ASSERT(ok3 && resp.data[2] == 0x05, "Feat 8.3: ECU returns Coolant PID 0x05");
-
-    /* Case 4: ECU responds to UDS Service 0x22 Oil Temp (DID 0x202F) */
-    uint8_t d_oil[8] = { 0x03, 0x22, 0x20, 0x2F, 0, 0, 0, 0 };
-    can_frame_init(&req, CAN_ID_TESTER_REQ, d_oil, 8, 4000);
-    e2e_ecu_process_frame(&ecu, &req, &bus);
-    bool ok4 = e2e_can_bus_pop(&bus, &resp);
-    E2E_ASSERT(ok4 && resp.data[1] == 0x62 && resp.data[2] == 0x20 && resp.data[3] == 0x2F,
-               "Feat 8.4: ECU returns UDS Service 0x62 DID 0x202F");
-
-    /* Case 5: Virtual vehicle state preserves vin[3] ('A') */
-    can_bus_sim_t sim;
-    can_bus_sim_init(&sim);
-    E2E_ASSERT_EQ(sim.vehicle.vin[3], 'A', "%c", "Feat 8.5: Virtual ECU VIN preserves 4th character vin[3] = 'A'");
-    can_bus_sim_destroy(&sim);
 }
 
 /* ========================================================================= */
@@ -618,23 +569,6 @@ static void test_feat17_uds_service14(void) {
     uint8_t clr_resp[1] = { 0x54 };
     bool clr_resp_ok = uds_parse_clear_dtc_response(clr_resp, sizeof(clr_resp));
     E2E_ASSERT(clr_resp_ok, "Feat 17.3: Clear DTC positive response SID is 0x54");
-
-    /* Case 4: ECU clears internal DTC list on 0x14 request */
-    e2e_ecu_model_t ecu;
-    e2e_ecu_model_init_default(&ecu);
-    E2E_ASSERT_EQ(ecu.dtc_count, 1, "%u", "Feat 17.4: Initial ECU has 1 active DTC");
-    e2e_can_bus_t bus;
-    e2e_can_bus_init(&bus);
-    can_frame_t f_clr;
-    uint8_t clr_d[8] = { 0x04, 0x14, 0xFF, 0xFF, 0xFF, 0, 0, 0 };
-    can_frame_init(&f_clr, CAN_ID_TESTER_REQ, clr_d, 8, 1000);
-    e2e_ecu_process_frame(&ecu, &f_clr, &bus);
-    E2E_ASSERT_EQ(ecu.dtc_count, 0, "%u", "Feat 17.4: ECU active DTC count cleared to 0");
-
-    /* Case 5: ECU emits 0x54 positive response */
-    can_frame_t resp;
-    bool ok = e2e_can_bus_pop(&bus, &resp);
-    E2E_ASSERT(ok && resp.data[1] == 0x54, "Feat 17.5: ECU emitted 0x54 response");
 }
 
 /* ========================================================================= */
@@ -666,67 +600,6 @@ static void test_feat18_negative_response(void) {
     uint8_t nr_trunc[2] = { 0x7F, 0x22 };
     bool ok_trunc = uds_parse_negative_response(nr_trunc, 2, &sid, &nrc);
     E2E_ASSERT(!ok_trunc, "Feat 18.5: Truncated negative response rejected");
-}
-
-/* ========================================================================= */
-/* FEATURE 19: UDS Real Dump Replay                                          */
-/* ========================================================================= */
-static void test_feat19_real_dump_replay(void) {
-    can_dump_buffer_t dump;
-
-    /* Case 1: Load sample sample log */
-    int count = can_dump_load_file("sim/dumps/octavia_mqb_sample.log", &dump);
-    E2E_ASSERT(count > 0, "Feat 19.1: Successfully loaded sample Octavia A7 dump");
-
-    /* Case 2: Find line with Coolant response (0x7E8 with PID 0x05) */
-    bool found_coolant = false;
-    int coolant_val = 0;
-    for (size_t i = 0; i < dump.count; i++) {
-        can_frame_t *f = &dump.frames[i];
-        if (can_frame_get_raw_id(f) == 0x7E8 && f->data[1] == 0x41 && f->data[2] == 0x05) {
-            found_coolant = true;
-            coolant_val = (int)f->data[3] - 40;
-            break;
-        }
-    }
-    E2E_ASSERT(found_coolant && coolant_val == 90, "Feat 19.2: Replayed coolant response 90 C from dump");
-
-    /* Case 3: Find line with RPM response (PID 0x0C) */
-    bool found_rpm = false;
-    uint16_t rpm_val = 0;
-    for (size_t i = 0; i < dump.count; i++) {
-        can_frame_t *f = &dump.frames[i];
-        if (can_frame_get_raw_id(f) == 0x7E8 && f->data[1] == 0x41 && f->data[2] == 0x0C) {
-            found_rpm = true;
-            rpm_val = (((uint16_t)f->data[3] << 8) | f->data[4]) / 4;
-            break;
-        }
-    }
-    E2E_ASSERT(found_rpm && rpm_val == 1750, "Feat 19.3: Replayed RPM response 1750 RPM from dump");
-
-    /* Case 4: Find line with Oil temp response (DID 0x202F) */
-    bool found_oil = false;
-    int oil_val = 0;
-    for (size_t i = 0; i < dump.count; i++) {
-        can_frame_t *f = &dump.frames[i];
-        if (can_frame_get_raw_id(f) == 0x7E8 && f->data[1] == 0x62 && f->data[2] == 0x20 && f->data[3] == 0x2F) {
-            found_oil = true;
-            oil_val = (int)f->data[5] - 40;
-            break;
-        }
-    }
-    E2E_ASSERT(found_oil && oil_val == 75, "Feat 19.4: Replayed Oil Temp 75 C from dump line 18");
-
-    /* Case 5: Multi-frame ISO-TP VIN sequence present in dump */
-    bool has_ff = false, has_fc = false, has_cf = false;
-    for (size_t i = 0; i < dump.count; i++) {
-        can_frame_t *f = &dump.frames[i];
-        if (f->data[0] == 0x10) has_ff = true;
-        if (f->data[0] == 0x30) has_fc = true;
-        if (f->data[0] == 0x21) has_cf = true;
-    }
-    E2E_ASSERT(has_ff && has_fc && has_cf, "Feat 19.5: Verified FF/FC/CF sequence in sample dump");
-
 }
 
 /* ========================================================================= */
@@ -1103,7 +976,6 @@ void run_tier1_features(void) {
     test_feat5_isotp_timers();
     test_feat6_isotp_fsm();
     test_feat7_isotp_4095b();
-    test_feat8_can_sim_fixes();
     test_feat9_uds_service22();
     test_feat10_oil_temp();
     test_feat11_coolant_temp();
@@ -1114,7 +986,6 @@ void run_tier1_features(void) {
     test_feat16_dtc_formatter();
     test_feat17_uds_service14();
     test_feat18_negative_response();
-    test_feat19_real_dump_replay();
     test_feat20_stack_vm_core();
     test_feat21_q16_math();
     test_feat22_vm_instruction_set();

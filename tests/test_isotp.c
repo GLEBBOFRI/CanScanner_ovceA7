@@ -1,5 +1,4 @@
 #include "../src/isotp/isotp.h"
-#include "../src/sim/can_bus_sim.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -18,20 +17,20 @@ static int tests_passed = 0;
     } \
 } while(0)
 
-/* Virtual bus context for interconnecting two ISO-TP links in tests */
+/* Queue for passing frames between ISO-TP links in tests */
 typedef struct {
     can_frame_t queue[64];
     size_t count;
     size_t head;
     size_t tail;
-} test_virtual_bus_t;
+} test_frame_queue_t;
 
-static void test_bus_init(test_virtual_bus_t *bus) {
+static void test_bus_init(test_frame_queue_t *bus) {
     memset(bus, 0, sizeof(*bus));
 }
 
 static void test_bus_send_cb(const can_frame_t *frame, void *user_data) {
-    test_virtual_bus_t *bus = (test_virtual_bus_t *)user_data;
+    test_frame_queue_t *bus = (test_frame_queue_t *)user_data;
     if (bus->count < 64) {
         bus->queue[bus->tail] = *frame;
         bus->tail = (bus->tail + 1) % 64;
@@ -39,7 +38,7 @@ static void test_bus_send_cb(const can_frame_t *frame, void *user_data) {
     }
 }
 
-static bool test_bus_pop(test_virtual_bus_t *bus, can_frame_t *out_frame) {
+static bool test_bus_pop(test_frame_queue_t *bus, can_frame_t *out_frame) {
     if (bus->count == 0) return false;
     *out_frame = bus->queue[bus->head];
     bus->head = (bus->head + 1) % 64;
@@ -208,7 +207,7 @@ static void test_fc_and_stmin(void) {
 static void test_sf_e2e_transfer(void) {
     printf("--- Running test_sf_e2e_transfer ---\n");
 
-    test_virtual_bus_t bus;
+    test_frame_queue_t bus;
     test_bus_init(&bus);
 
     isotp_link_t tester_link;
@@ -269,7 +268,7 @@ static void test_sf_e2e_transfer(void) {
 static void test_multi_frame_sn_rollover(void) {
     printf("--- Running test_multi_frame_sn_rollover ---\n");
 
-    test_virtual_bus_t bus;
+    test_frame_queue_t bus;
     test_bus_init(&bus);
 
     isotp_link_t sender;
@@ -351,7 +350,7 @@ static void test_multi_frame_sn_rollover(void) {
 static void test_flow_control_features(void) {
     printf("--- Running test_flow_control_features ---\n");
 
-    test_virtual_bus_t bus;
+    test_frame_queue_t bus;
     test_bus_init(&bus);
 
     isotp_link_t sender;
@@ -455,7 +454,7 @@ static void test_flow_control_features(void) {
 static void test_max_4095_byte_transfer(void) {
     printf("--- Running test_max_4095_byte_transfer ---\n");
 
-    test_virtual_bus_t bus;
+    test_frame_queue_t bus;
     test_bus_init(&bus);
 
     isotp_link_t sender;
@@ -531,7 +530,7 @@ static void test_max_4095_byte_transfer(void) {
 static void test_protocol_timeouts(void) {
     printf("--- Running test_protocol_timeouts ---\n");
 
-    test_virtual_bus_t bus;
+    test_frame_queue_t bus;
     test_bus_init(&bus);
 
     isotp_link_t link;
@@ -609,7 +608,7 @@ static void test_malformed_and_edge_cases(void) {
     isotp_on_can_frame(&link, &huge_ff);
     TEST_ASSERT(isotp_get_rx_status(&link) == ISOTP_OVERFLOW, "First Frame exceeding buffer triggers ISOTP_OVERFLOW");
 
-    test_virtual_bus_t bus;
+    test_frame_queue_t bus;
     test_bus_init(&bus);
     isotp_poll(&link, 1000, test_bus_send_cb, &bus);
     can_frame_t fc_resp;
@@ -638,77 +637,38 @@ static void test_malformed_and_edge_cases(void) {
     TEST_ASSERT(out_len == 2 && memcmp(out, sf_payload, 2) == 0, "Preempted SF data successfully retrieved");
 }
 
-static void can_bus_sim_send_adapter(const can_frame_t *frame, void *user_data) {
-    can_bus_sim_t *sim = (can_bus_sim_t *)user_data;
-    can_bus_sim_send(sim, frame);
-}
+static void test_vin_response_reassembly(void) {
+    printf("--- Running test_vin_response_reassembly ---\n");
 
-/* ========================================================================= */
-/* Test Suite 10: CAN Bus Simulator Integration & VIN vin[3] Restoration    */
-/* ========================================================================= */
-static void test_can_bus_sim_vin_restoration(void) {
-    printf("--- Running test_can_bus_sim_vin_restoration ---\n");
+    isotp_link_t link;
+    uint8_t tx[32], rx[32];
+    isotp_init(&link, 0x7E0, 0x7E8, tx, sizeof(tx), rx, sizeof(rx));
 
-    can_bus_sim_t sim;
-    can_bus_sim_init(&sim);
-    can_bus_sim_enable_ecu(&sim, true);
+    const uint8_t response[][8] = {
+        { 0x10, 0x14, 0x49, 0x02, 0x01, 'T', 'M', 'B' },
+        { 0x21, 'A', 'A', '7', 'N', 'E', '0', 'G' },
+        { 0x22, '0', '1', '2', '3', '4', '5', '6' },
+    };
+    can_frame_t frame;
+    can_frame_init(&frame, 0x7E8, response[0], sizeof(response[0]), 1000);
+    isotp_on_can_frame(&link, &frame);
 
-    isotp_link_t tester;
-    uint8_t tx_buf[128], rx_buf[128];
-    isotp_init(&tester, 0x7E0, 0x7E8, tx_buf, sizeof(tx_buf), rx_buf, sizeof(rx_buf));
+    test_frame_queue_t transmitted;
+    test_bus_init(&transmitted);
+    isotp_poll(&link, 1000, test_bus_send_cb, &transmitted);
+    TEST_ASSERT(test_bus_pop(&transmitted, &frame) && frame.can_id == 0x7E0 && frame.data[0] == 0x30,
+                "First Frame triggers Flow Control on tester CAN ID");
 
-    /* Tester sends OBD-II Mode 09 PID 02 (VIN Readout) */
-    uint8_t req_vin[2] = { 0x09, 0x02 };
-    isotp_send(&tester, req_vin, sizeof(req_vin));
+    for (size_t i = 1; i < sizeof(response) / sizeof(response[0]); ++i) {
+        can_frame_init(&frame, 0x7E8, response[i], sizeof(response[i]), 1000 + i * 1000);
+        isotp_on_can_frame(&link, &frame);
+    }
 
-    /* Poll tester to emit request onto simulated bus */
-    can_frame_t f;
-    isotp_poll(&tester, 1000, can_bus_sim_send_adapter, &sim);
-
-    /* Read and deliver tester request to simulated ECU */
-    can_bus_sim_recv(&sim, &f);
-
-    /* Virtual ECU generated First Frame */
-    bool got_ff = can_bus_sim_recv(&sim, &f);
-    TEST_ASSERT(got_ff && (f.data[0] >> 4) == ISOTP_PCI_FF, "Simulated ECU generated First Frame");
-    isotp_on_can_frame(&tester, &f);
-
-    /* Tester sends Flow Control CTS to ECU */
-    isotp_poll(&tester, 2000, can_bus_sim_send_adapter, &sim);
-    can_bus_sim_recv(&sim, &f); /* Pop tester FC from queue */
-
-    /* ECU generated CF1 and CF2 */
-    can_frame_t cf1, cf2;
-    bool got_cf1 = can_bus_sim_recv(&sim, &cf1);
-    bool got_cf2 = can_bus_sim_recv(&sim, &cf2);
-    TEST_ASSERT(got_cf1 && cf1.data[0] == 0x21, "ECU generated CF1");
-    TEST_ASSERT(got_cf2 && cf2.data[0] == 0x22, "ECU generated CF2");
-
-    /* Specifically verify vin[3] 'A' is restored in CF1 data[1]! */
-    TEST_ASSERT(cf1.data[1] == 'A', "CRITICAL: vin[3] 'A' restored in CF1 byte 1 (bugfix verified)");
-    TEST_ASSERT(cf1.data[2] == 'A', "CF1 byte 2 is vin[4] 'A'");
-    TEST_ASSERT(cf1.data[3] == '7', "CF1 byte 3 is vin[5] '7'");
-    TEST_ASSERT(cf1.data[4] == 'N', "CF1 byte 4 is vin[6] 'N'");
-    TEST_ASSERT(cf1.data[5] == 'E', "CF1 byte 5 is vin[7] 'E'");
-    TEST_ASSERT(cf1.data[6] == '0', "CF1 byte 6 is vin[8] '0'");
-    TEST_ASSERT(cf1.data[7] == 'G', "CF1 byte 7 is vin[9] 'G'");
-
-    /* Deliver CF1 and CF2 to tester */
-    isotp_on_can_frame(&tester, &cf1);
-    isotp_on_can_frame(&tester, &cf2);
-
-    TEST_ASSERT(isotp_has_rx_data(&tester), "Tester successfully reassembled full VIN response");
-
-    uint8_t vin_resp[32];
-    uint16_t vin_len = isotp_receive(&tester, vin_resp, sizeof(vin_resp));
-    TEST_ASSERT(vin_len == 20, "VIN response total length is 20 bytes");
-    TEST_ASSERT(vin_resp[0] == 0x49 && vin_resp[1] == 0x02 && vin_resp[2] == 0x01, "Response header is 0x49 0x02 0x01");
-
-    char vin_str[18] = {0};
-    memcpy(vin_str, &vin_resp[3], 16);
-    TEST_ASSERT(strcmp(vin_str, "TMBAA7NE0G012345") == 0, "Full 16-character VIN matches 'TMBAA7NE0G012345' perfectly");
-
-    can_bus_sim_destroy(&sim);
+    uint8_t payload[32];
+    uint16_t length = isotp_receive(&link, payload, sizeof(payload));
+    const uint8_t expected[] = "\x49\x02\x01" "TMBAA7NE0G0123456";
+    TEST_ASSERT(length == sizeof(expected) - 1 && memcmp(payload, expected, length) == 0,
+                "ISO-TP preserves all 17 VIN characters, including the First Frame boundary");
 }
 
 /* ========================================================================= */
@@ -728,7 +688,7 @@ int main(void) {
     test_max_4095_byte_transfer();
     test_protocol_timeouts();
     test_malformed_and_edge_cases();
-    test_can_bus_sim_vin_restoration();
+    test_vin_response_reassembly();
 
     printf("\n====================================================\n");
     printf("TEST RESULTS: %d / %d PASSED\n", tests_passed, tests_run);

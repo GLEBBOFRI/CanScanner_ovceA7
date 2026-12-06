@@ -10,8 +10,6 @@
 #include "../src/uds/uds_nrc.h"
 #include "../src/uds/uds_dtc.h"
 #include "../src/isotp/isotp.h"
-#include "../src/sim/can_bus_sim.h"
-#include "../src/sim/can_dump_parser.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -74,7 +72,7 @@ static void test_suite_service_22_dids(void) {
     UDS_TEST_ASSERT(req[0] == 0x22 && req[1] == 0x20 && req[2] == 0x2F,
                     "Service 22: Oil Temp request bytes match 0x22 0x20 0x2F");
 
-    /* Sample response from dump line 18: 0x62 0x20 0x2F 0x00 0x73 */
+    /* Test response: 0x62 0x20 0x2F 0x00 0x73 */
     uint8_t resp_oil_log[5] = { 0x62, 0x20, 0x2F, 0x00, 0x73 };
     uint16_t parsed_did = 0;
     const uint8_t *payload_ptr = NULL;
@@ -87,7 +85,7 @@ static void test_suite_service_22_dids(void) {
     int16_t oil_temp = 0;
     ok = uds_parse_oil_temp(payload_ptr, payload_len, &oil_temp);
     UDS_TEST_ASSERT(ok && oil_temp == 75,
-                    "Service 22: Decoded sample oil temp 75 °C (115 - 40) from dump line 18");
+                    "Service 22: Decoded sample oil temp 75 °C (115 - 40)");
 
     /* Various temperature scenarios */
     uint8_t d_oil_norm[2] = { 0x00, 0x87 }; /* 135 -> 95 °C */
@@ -570,7 +568,7 @@ static void test_suite_full_stack_pipeline(void) {
                     tx_frame.data[2] == 0x20 && tx_frame.data[3] == 0x2F,
                     "Full Stack: Transmitted payload is Single Frame 0x22 0x20 0x2F");
 
-    /* 5. Simulate ECU responding with 0x7E8 Single Frame: 0x05 0x62 0x20 0x2F 0x00 0x73 */
+    /* 5. Feed an ECU response as a 0x7E8 Single Frame: 0x05 0x62 0x20 0x2F 0x00 0x73 */
     can_frame_t ecu_resp_frame;
     uint8_t ecu_data[8] = { 0x05, 0x62, 0x20, 0x2F, 0x00, 0x73, 0x00, 0x00 };
     can_frame_init(&ecu_resp_frame, UDS_CAN_ID_ECU_RESP, ecu_data, 8, now_us + 12000ULL);
@@ -585,78 +583,6 @@ static void test_suite_full_stack_pipeline(void) {
                     "Full Stack: Client received and completed response, state is RESP_RECEIVED");
     UDS_TEST_ASSERT(client.telemetry.oil_temp_c == 75,
                     "Full Stack: Telemetry oil temp verified at 75 °C via ISO-TP transport");
-}
-
-/* ========================================================================= */
-/* Test Suite 8: Sample MQB Dump Replay Verification                      */
-/* ========================================================================= */
-
-static void test_suite_real_dump_replay(void) {
-    printf("--- Running test_suite_real_dump_replay ---\n");
-
-    can_dump_buffer_t dump;
-
-    const char *dump_path = "sim/dumps/octavia_mqb_sample.log";
-    int loaded = can_dump_load_file(dump_path, &dump);
-    UDS_TEST_ASSERT(loaded > 0, "Dump Replay: Loaded octavia_mqb_sample.log");
-
-    uds_client_t client;
-    uds_client_init(&client, NULL, NULL);
-
-    bool verified_coolant = false;
-    bool verified_oil = false;
-    bool verified_boost = false;
-
-    for (size_t i = 0; i < dump.count; i++) {
-        can_frame_t *f = &dump.frames[i];
-        uint32_t id = can_frame_get_raw_id(f);
-
-        if (id == UDS_CAN_ID_ECU_RESP) {
-            uint8_t pci = f->data[0];
-
-            /* Single Frame ISO-TP reception */
-            if ((pci & 0xF0) == 0x00) {
-                uint8_t pci_len = pci & 0x0F;
-                const uint8_t *payload = &f->data[1];
-
-                /* Line 15: OBD Coolant Temp response 0x41 0x05 0x82 */
-                if (payload[0] == OBD_SID_CURRENT_DATA_RESP && payload[1] == OBD_PID_COOLANT_TEMP) {
-                    int16_t c_temp = 0;
-                    if (uds_parse_coolant_temp(&payload[2], pci_len - 2, &c_temp)) {
-                        UDS_TEST_ASSERT(c_temp == 90, "Dump Replay: Replayed Coolant Temp 90 °C (dump line 15)");
-                        client.telemetry.coolant_temp_c = c_temp;
-                        client.telemetry.valid_flags[1] = true;
-                        verified_coolant = true;
-                    }
-                }
-
-                /* Line 18: UDS Oil Temp response 0x62 0x20 0x2F 0x00 0x73 */
-                if (payload[0] == UDS_SID_READ_DID_RESP) {
-                    uint16_t did = 0;
-                    const uint8_t *did_data = NULL;
-                    uint16_t did_len = 0;
-                    if (uds_parse_read_did_response(payload, pci_len, &did, &did_data, &did_len)) {
-                        if (did == UDS_DID_OIL_TEMP) {
-                            int16_t o_temp = 0;
-                            if (uds_parse_oil_temp(did_data, did_len, &o_temp)) {
-                                UDS_TEST_ASSERT(o_temp == 75, "Dump Replay: Replayed Oil Temp 75 °C (dump line 18)");
-                                client.telemetry.oil_temp_c = o_temp;
-                                client.telemetry.valid_flags[0] = true;
-                                verified_oil = true;
-                            }
-                        } else if (did == UDS_DID_BOOST_PRESSURE) {
-                            uint16_t boost = ((uint16_t)did_data[0] << 8) | did_data[1];
-                            UDS_TEST_ASSERT(boost == 2040, "Dump Replay: Replayed Boost Pressure 2040 mbar (dump line 21)");
-                            verified_boost = true;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    UDS_TEST_ASSERT(verified_coolant && verified_oil && verified_boost,
-                    "Dump Replay: Successfully verified all diagnostic frames from sample log dump");
 }
 
 /* ========================================================================= */
@@ -676,7 +602,6 @@ int main(void) {
     test_suite_service_14_clear();
     test_suite_telemetry_integration();
     test_suite_full_stack_pipeline();
-    test_suite_real_dump_replay();
 
     printf("\n=================================================================\n");
     printf(" TEST RESULTS: %d / %d PASSED\n", g_tests_passed, g_tests_run);

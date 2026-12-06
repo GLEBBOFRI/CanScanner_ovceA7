@@ -180,7 +180,7 @@ public struct DeflectorConfiguratorView: View {
     }
 }
 
-// MARK: - Quadrant OLED Simulation Cell
+// MARK: - OLED Quadrant Preview
 
 private struct QuadrantOLEDPreview: View {
     @EnvironmentObject private var bluetooth: BluetoothManager

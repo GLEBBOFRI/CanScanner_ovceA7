@@ -268,7 +268,7 @@ static void test_bitwise_and_bitfield(void) {
 static void test_raw_buffer_loading(void) {
     printf("--- Running test_raw_buffer_loading ---\n");
 
-    /* Simulated CAN / UDS response payload:
+    /* UDS response test payload:
      * [0] = 0x05 (PCI len)
      * [1] = 0x62 (Service)
      * [2] = 0x20 (DID MSB)
@@ -674,10 +674,10 @@ static void test_display_mapping_engine(void) {
     TEST_ASSERT(slots.slot_alerts[1], "Slot 1 alert triggered (> 105 C)");
 
     /* Reassembled UDS Payload test (without PCI byte) */
-    /* Oil Temp 75 C from dump octavia_mqb_sample.log: 0x62 0x20 0x2F 0x00 0x73 */
-    uint8_t dump_uds[5] = { 0x62, 0x20, 0x2F, 0x00, 0x73 };
-    vm_engine_execute(&engine, dump_uds, sizeof(dump_uds), &slots);
-    TEST_ASSERT(slots.slot_values[0] == 75, "Parsed real dump 75 C from octavia_mqb_sample.log");
+    /* Oil Temp 75 C in a test response: 0x62 0x20 0x2F 0x00 0x73 */
+    uint8_t oil_response[5] = { 0x62, 0x20, 0x2F, 0x00, 0x73 };
+    vm_engine_execute(&engine, oil_response, sizeof(oil_response), &slots);
+    TEST_ASSERT(slots.slot_values[0] == 75, "Parsed 75 C from the UDS test response");
     TEST_ASSERT(!slots.slot_alerts[0], "75 C is normal -> no alert");
 
     /* Direct Contract Function: vm_execute_tick */

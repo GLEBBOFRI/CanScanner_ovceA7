@@ -194,7 +194,7 @@ public struct LogConsoleView: View {
 
                                 Text(bluetooth.connectionStatus == .connected
                                      ? "Ожидание диагностического трафика CAN/UDS..."
-                                     : "Подключитесь к ESP32 или включите Демо-режим для симуляции")
+                                     : "Подключитесь к ESP32 для получения журнала")
                                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                                     .foregroundColor(VAGTheme.textMuted)
                                     .multilineTextAlignment(.center)

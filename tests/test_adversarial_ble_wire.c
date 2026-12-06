@@ -493,7 +493,7 @@ static void test_service_commands_and_queue_burst(void) {
         STRESS_ASSERT(resp.error_code == 0, "error_code must be 0 for invalid param");
     }
 
-    /* 5.4 Simulated Command Queue Rapid Burst */
+    /* 5.4 Command Queue Burst */
     /* Emulate FreeRTOS queue with depth 8 (xQueueCreate(8, sizeof(ble_command_request_t))) */
     #define MOCK_QUEUE_DEPTH 8
     ble_command_request_t mock_queue[MOCK_QUEUE_DEPTH];
@@ -539,7 +539,7 @@ static void test_service_commands_and_queue_burst(void) {
     }
     STRESS_ASSERT(drained == MOCK_QUEUE_DEPTH, "All 8 queued items drained successfully");
 
-    /* 5.5 Simulated UDS Clear DTC Error Response Codes */
+    /* 5.5 UDS Clear DTC Error Response Codes */
     /* ECU NRC condition */
     ble_command_response_t nrc_resp = {
         .command_id = BLE_CMD_ID_CLEAR_DTC,

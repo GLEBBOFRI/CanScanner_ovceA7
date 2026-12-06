@@ -13,7 +13,7 @@ public struct DiagnosticsView: View {
     }
 
     private var canRead: Bool {
-        (bluetooth.supportsDTC || bluetooth.isDemoMode) &&
+        bluetooth.supportsDTC &&
         !bluetooth.dtcInProgress && !bluetooth.isClearingDTC &&
         bluetooth.currentDiagMode != .sniffer
     }
@@ -71,7 +71,7 @@ public struct DiagnosticsView: View {
                 } else if !bluetooth.dtcInProgress && bluetooth.lastDTCResult == nil {
                     if bluetooth.currentDiagMode == .sniffer {
                         Text("Для диагностики выбери активный режим CAN")
-                    } else if bluetooth.connectionStatus == .connected && !bluetooth.supportsDTC && !bluetooth.isDemoMode {
+                    } else if bluetooth.connectionStatus == .connected && !bluetooth.supportsDTC {
                         Text("Для диагностики обнови прошивку ESP32")
                     } else {
                         Text("Коды этого блока ещё не прочитаны")

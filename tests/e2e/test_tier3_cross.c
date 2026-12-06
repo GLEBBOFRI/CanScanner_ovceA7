@@ -14,15 +14,6 @@ void run_tier3_cross(void);
 /* CROSS 1: ISO-TP TRANSPORT <-> UDS SERVICE 0x22 (OIL & COOLANT)            */
 /* ========================================================================= */
 static void test_cross_isotp_uds_service22(void) {
-    e2e_can_bus_t bus_req, bus_resp;
-    e2e_can_bus_init(&bus_req);
-    e2e_can_bus_init(&bus_resp);
-
-    e2e_ecu_model_t ecu;
-    e2e_ecu_model_init_default(&ecu);
-    ecu.oil_temp_c = 88;
-    ecu.coolant_temp_c = 92;
-
     isotp_link_t tester_link;
     uint8_t tx_buf[128], rx_buf[128];
     isotp_init(&tester_link, CAN_ID_TESTER_REQ, CAN_ID_ECU_RESP, tx_buf, sizeof(tx_buf), rx_buf, sizeof(rx_buf));
@@ -32,25 +23,15 @@ static void test_cross_isotp_uds_service22(void) {
     uint16_t req_len = uds_build_read_did_request(UDS_DID_OIL_TEMP, uds_req, sizeof(uds_req));
     E2E_ASSERT_EQ(req_len, 3, "%u", "Cross 1.1: UDS built 3-byte request for DID 0x202F");
 
-    /* 2. ISO-TP layer packages into Single Frame and sends on CAN bus */
-    can_frame_t can_tx;
-    memset(&can_tx, 0, sizeof(can_tx));
-    can_tx.can_id = CAN_ID_TESTER_REQ;
-    can_tx.can_dlc = 8;
-    can_tx.data[0] = (uint8_t)req_len;
-    memcpy(&can_tx.data[1], uds_req, req_len);
-    e2e_can_bus_push(&bus_req, &can_tx);
+    can_frame_t request;
+    bool packed = isotp_pack_sf(CAN_ID_TESTER_REQ, uds_req, req_len, &request);
+    E2E_ASSERT(packed && request.can_id == CAN_ID_TESTER_REQ && request.data[0] == 3 &&
+               memcmp(&request.data[1], uds_req, req_len) == 0,
+               "Cross 1.2: ISO-TP packed the UDS request");
 
-    /* 3. Simulated ECU processes CAN request and emits response on 0x7E8 */
-    can_frame_t can_rx_req;
-    bool got_req = e2e_can_bus_pop(&bus_req, &can_rx_req);
-    E2E_ASSERT(got_req, "Cross 1.2: Virtual CAN bus popped request frame");
-    e2e_ecu_process_frame(&ecu, &can_rx_req, &bus_resp);
-
-    /* 4. Tester ISO-TP receives CAN response frame */
+    const uint8_t response[] = { 0x05, 0x62, 0x20, 0x2F, 0x00, 128, 0, 0 };
     can_frame_t can_resp_frame;
-    bool got_resp = e2e_can_bus_pop(&bus_resp, &can_resp_frame);
-    E2E_ASSERT(got_resp && can_resp_frame.can_id == CAN_ID_ECU_RESP, "Cross 1.3: ECU emitted response on 0x7E8");
+    can_frame_init(&can_resp_frame, CAN_ID_ECU_RESP, response, sizeof(response), 2000);
     isotp_on_can_frame(&tester_link, &can_resp_frame);
     E2E_ASSERT(isotp_has_rx_data(&tester_link), "Cross 1.4: Tester ISO-TP completed reception of diagnostic response");
 
@@ -65,7 +46,7 @@ static void test_cross_isotp_uds_service22(void) {
 
     int16_t decoded_oil = 0;
     uds_parse_oil_temp(resp_data, data_len, &decoded_oil);
-    E2E_ASSERT_EQ(decoded_oil, 88, "%d", "Cross 1.6: Decoded oil temperature matches simulated 88 C");
+    E2E_ASSERT_EQ(decoded_oil, 88, "%d", "Cross 1.6: Decoded oil temperature matches the response value of 88 C");
 }
 
 /* ========================================================================= */
@@ -76,7 +57,7 @@ static void test_cross_isotp_uds_service19_dtc(void) {
     uint8_t tx_buf[256], rx_buf[256];
     isotp_init(&tester_link, CAN_ID_TESTER_REQ, CAN_ID_ECU_RESP, tx_buf, sizeof(tx_buf), rx_buf, sizeof(rx_buf));
 
-    /* Simulate multi-frame DTC response with 2 faults: P0300 and C0031
+    /* Feed a multi-frame DTC response with 2 faults: P0300 and C0031
      * Total payload = 11 bytes (FF: 0x10 0x0B, SID 0x59, Sub 0x02, Mask 0x08, DTC1[3], Stat1, DTC2[0..1])
      * CF1: 0x21 DTC2[2], Stat2, zero padding */
     can_frame_t ff;
@@ -131,7 +112,7 @@ static void test_cross_uds_vm_execution(void) {
     E2E_ASSERT_EQ(slots.slot_values[0], 102, "%d", "Cross 3.2: VM converted raw UDS bytes to 102 C");
     E2E_ASSERT(!slots.slot_alerts[0], "Cross 3.3: 102 C is below 108 C threshold, alert is FALSE");
 
-    /* Now simulate oil temp rising to 112 °C (raw 152 = 0x0098) */
+    /* Raise the input oil temperature to 112 °C (raw 152 = 0x0098) */
     uint8_t raw_uds_hot[8] = {
         0x05, 0x62, 0x20, 0x2F, 0x00, 0x98, 0x00, 0x00
     };
@@ -168,18 +149,9 @@ static void test_cross_vm_tm1637_font(void) {
 
 /* ========================================================================= */
 /* CROSS 5: COMPLETE END-TO-END TELEMETRY PIPELINE                           */
-/* Virtual CAN -> ISO-TP -> UDS -> VM -> TM1637 Logic Analyzer              */
+/* CAN frame -> ISO-TP -> UDS -> VM -> TM1637 Logic Analyzer              */
 /* ========================================================================= */
 static void test_cross_full_pipeline(void) {
-    /* 1. Setup Virtual Hardware & Software Components */
-    e2e_can_bus_t bus_in, bus_out;
-    e2e_can_bus_init(&bus_in);
-    e2e_can_bus_init(&bus_out);
-
-    e2e_ecu_model_t ecu;
-    e2e_ecu_model_init_default(&ecu);
-    ecu.oil_temp_c = 90;
-
     isotp_link_t tester_link;
     uint8_t tx_buf[64], rx_buf[64];
     isotp_init(&tester_link, CAN_ID_TESTER_REQ, CAN_ID_ECU_RESP, tx_buf, sizeof(tx_buf), rx_buf, sizeof(rx_buf));
@@ -189,21 +161,9 @@ static void test_cross_full_pipeline(void) {
     tm1637_hal_t hal = tm1637_analyzer_get_hal(&analyzer);
     tm1637_init(hal);
 
-    /* 2. Step 1: Query ECU for Oil Temp (0x202F) via ISO-TP */
-    can_frame_t req_frame;
-    uint8_t req_payload[8] = { 0x03, 0x22, 0x20, 0x2F, 0, 0, 0, 0 };
-    can_frame_init(&req_frame, CAN_ID_TESTER_REQ, req_payload, 8, 1000);
-    e2e_can_bus_push(&bus_in, &req_frame);
-
-    /* 3. Step 2: ECU processes frame and produces response */
-    can_frame_t popped_req;
-    e2e_can_bus_pop(&bus_in, &popped_req);
-    e2e_ecu_process_frame(&ecu, &popped_req, &bus_out);
-
-    /* 4. Step 3: Tester ISO-TP receives ECU response */
+    const uint8_t response[] = { 0x05, 0x62, 0x20, 0x2F, 0x00, 130, 0, 0 };
     can_frame_t resp_frame;
-    bool has_resp = e2e_can_bus_pop(&bus_out, &resp_frame);
-    E2E_ASSERT(has_resp, "Cross 5.1: Pipeline CAN response delivered");
+    can_frame_init(&resp_frame, CAN_ID_ECU_RESP, response, sizeof(response), 1000);
     isotp_on_can_frame(&tester_link, &resp_frame);
     E2E_ASSERT(isotp_has_rx_data(&tester_link), "Cross 5.2: Pipeline ISO-TP reception completed");
 

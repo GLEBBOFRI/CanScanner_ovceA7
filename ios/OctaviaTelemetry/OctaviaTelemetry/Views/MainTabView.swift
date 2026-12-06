@@ -60,15 +60,6 @@ public struct MainTabView: View {
                             .stroke(statusColor.opacity(0.3), lineWidth: 1)
                     )
                 }
-
-                // Demo Mode Button (for testing without physical car)
-                Button {
-                    bluetooth.isDemoMode.toggle()
-                } label: {
-                    Image(systemName: bluetooth.isDemoMode ? "play.circle.fill" : "play.circle")
-                        .font(.system(size: 18))
-                        .foregroundColor(bluetooth.isDemoMode ? VAGTheme.warningAmber : VAGTheme.textMuted)
-                }
             }
             .padding(.horizontal)
             .padding(.top, 8)
@@ -112,7 +103,7 @@ public struct MainTabView: View {
         case .scanning, .connecting:
             return VAGTheme.warningAmber
         case .disconnected, .error:
-            return bluetooth.isDemoMode ? VAGTheme.warningAmber : VAGTheme.textMuted
+            return VAGTheme.textMuted
         }
     }
 
@@ -125,7 +116,7 @@ public struct MainTabView: View {
         case .connecting:
             return "ПОДКЛЮЧЕНИЕ"
         case .disconnected:
-            return bluetooth.isDemoMode ? "ДЕМО" : "ОФФЛАЙН"
+            return "ОФФЛАЙН"
         case .error:
             return "ОШИБКА"
         }

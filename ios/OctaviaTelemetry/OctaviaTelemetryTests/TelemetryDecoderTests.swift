@@ -635,7 +635,6 @@ final class TelemetryDecoderTests: XCTestCase {
     @MainActor
     func testClearDTCCompletionDisconnectedHandling() {
         let bm = BluetoothManager()
-        bm.isDemoMode = false
 
         let expectation = expectation(description: "Completion should be called with error when disconnected")
         bm.sendClearDTC { success, message in
@@ -644,21 +643,6 @@ final class TelemetryDecoderTests: XCTestCase {
             expectation.fulfill()
         }
         waitForExpectations(timeout: 1.0)
-    }
-
-    // Test Vector 19: Clear DTC Completion in Demo Mode
-    @MainActor
-    func testClearDTCCompletionInDemoMode() {
-        let bm = BluetoothManager()
-        bm.isDemoMode = true
-
-        let expectation = expectation(description: "Completion should be called with success in demo mode")
-        bm.sendClearDTC { success, message in
-            XCTAssertTrue(success, "Demo mode must report successful DTC clearance")
-            XCTAssertTrue(message.contains("0x54"), "Result message must reference UDS 0x54 positive response")
-            expectation.fulfill()
-        }
-        waitForExpectations(timeout: 2.5)
     }
 
     // Test Vector 20: Tachometer Gauge Dial Tick and Label Zero-Degree Alignment

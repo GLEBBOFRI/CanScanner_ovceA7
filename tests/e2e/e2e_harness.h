@@ -15,8 +15,6 @@
 #include <string.h>
 
 #include "bus/can_frame.h"
-#include "sim/can_bus_sim.h"
-#include "sim/can_dump_parser.h"
 #include "isotp/isotp.h"
 #include "isotp/isotp_fsm.h"
 #include "uds/uds_client.h"
@@ -172,40 +170,6 @@ typedef struct {
 
 void tm1637_analyzer_init(tm1637_analyzer_t *an);
 tm1637_hal_t tm1637_analyzer_get_hal(tm1637_analyzer_t *an);
-
-/* ========================================================================= */
-/* 3. IN-MEMORY CAN BUS & VIRTUAL ECU FOR E2E RUNNER                         */
-/* ========================================================================= */
-
-#define E2E_CAN_QUEUE_SIZE 128
-
-typedef struct {
-    can_frame_t queue[E2E_CAN_QUEUE_SIZE];
-    size_t head;
-    size_t tail;
-    size_t count;
-} e2e_can_bus_t;
-
-void e2e_can_bus_init(e2e_can_bus_t *bus);
-bool e2e_can_bus_push(e2e_can_bus_t *bus, const can_frame_t *frame);
-bool e2e_can_bus_pop(e2e_can_bus_t *bus, can_frame_t *frame);
-
-typedef struct {
-    int16_t oil_temp_c;
-    int16_t coolant_temp_c;
-    uint16_t battery_mv;
-    int16_t battery_current_01a;
-    int16_t intake_temp_c;
-    uint16_t fuel_liters_01l;
-    uint16_t rpm;
-    uint8_t speed_kmh;
-    uint32_t active_dtcs[8];
-    uint8_t dtc_statuses[8];
-    uint8_t dtc_count;
-} e2e_ecu_model_t;
-
-void e2e_ecu_model_init_default(e2e_ecu_model_t *ecu);
-void e2e_ecu_process_frame(e2e_ecu_model_t *ecu, const can_frame_t *rx, e2e_can_bus_t *tx_bus);
 
 #ifdef __cplusplus
 }
