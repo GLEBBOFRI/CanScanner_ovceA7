@@ -1,16 +1,24 @@
 # Бортовая телеметрия для Škoda Octavia A7
 
+Учебный проект Вохрамеева Глеба Дмитриевича, группа P3218, ИСУ 465457.
+
 Проект для Octavia A7 2016 года с двигателем 1.6 MPI CWVA и АКПП Aisin 09G. ESP32-C3 читает параметры через диагностический разъём OBD-II и выводит их на OLED в дефлекторе. Приложение OctaviaTelemetry для iPhone показывает телеметрию, настраивает четыре квадранта дисплея и читает коды ошибок выбранного блока.
 
 Основная задача — совместить опрос нескольких блоков по CAN, сборку длинных ответов ISO-TP, обновление OLED и обмен с телефоном. Прошивка и общие модули написаны на C17, приложение — на Swift с SwiftUI и CoreBluetooth.
+
+## Требования
+
+- Для проверок на компьютере — macOS или Linux, Clang с поддержкой C17 и Make. CMake 3.15 или новее можно использовать для альтернативной сборки.
+- Для прошивки — PlatformIO, ESP32-C3 SuperMini, CAN-трансивер TJA1050, DC-DC Mini360 и OLED SSD1306/SSD1315.
+- Для приложения — macOS, Xcode с поддержкой Swift 6, iPhone с iOS 17 или новее.
 
 ## Подключение
 
 В адаптере OBD-II стоят ESP32-C3 SuperMini, TJA1050 и DC-DC Mini360. Для CAN прошивка использует TX на `GPIO4` и RX на `GPIO5`. OLED подключён по I²C, SDA на `GPIO8`, SCL на `GPIO9`. [Схема Mermaid и таблицы контактов](docs/HARDWARE.md)
 
-## Автоматические тесты
+## Сборка и автоматические тесты
 
-В корне репозитория запустите `make check`. Понадобятся Make и Clang.
+В корне репозитория выполните `make` для сборки тестовых программ в `build/`. Команда `make check` собирает и запускает все наборы проверок.
 
 Если удобнее использовать CMake 3.15 или новее, те же наборы проверок доступны через CTest.
 
@@ -20,7 +28,7 @@ cmake --build build/cmake
 ctest --test-dir build/cmake --output-on-failure
 ```
 
-## Прошивка и приложение
+## Сборка и запуск прошивки и приложения
 
 - **ESP32-C3 SuperMini.** Соберите образ командой `pio run -d firmware`. PlatformIO указывает путь к `firmware.bin` в журнале сборки. Образ можно загрузить на плату по USB командой `pio run -d firmware -t upload`.
 - **iPhone с iOS 17 или новее.** Откройте [OctaviaTelemetry.xcodeproj](ios/OctaviaTelemetry/OctaviaTelemetry.xcodeproj) в Xcode с поддержкой Swift 6. Выберите команду подписи, запустите схему **OctaviaTelemetry** на iPhone и разрешите доступ к Bluetooth. На телефоне нажмите **«ОФФЛАЙН»**, чтобы найти плату `OCTAVIA-A7-HUD`.
@@ -40,3 +48,8 @@ ctest --test-dir build/cmake --output-on-failure
 | [ios/](ios/) | Интерфейс OctaviaTelemetry и тесты декодера |
 | [tests/](tests/) | Модульные и сквозные тесты C |
 | [docs/](docs/) | Схема подключения, архитектура, диагностика, источники показаний и [сборка и использование памяти](docs/BUILD_AND_MEMORY.md) |
+
+## Документы
+
+- [Документация учебного проекта](docs/documentation.md)
+- [Видеодемонстрация](VIDEO.md)
